@@ -53,6 +53,8 @@ pub struct StoredConfiguration {
     pub thumbnail_rotation: Option<[i16; 3]>,
     pub watch_downloads_folder: Option<bool>,
     pub startup_page: Option<String>,
+    pub mcp_enabled: Option<bool>,
+    pub mcp_port: Option<u16>,
 }
 
 #[derive(Clone, Serialize, Deserialize)]
@@ -102,6 +104,8 @@ pub struct Configuration {
     pub watch_downloads_folder: bool,
     pub startup_page: String,
     pub max_size_model_step_preview: u32,
+    pub mcp_enabled: bool,
+    pub mcp_port: u16,
 }
 
 pub fn stored_to_configuration(configuration: StoredConfiguration) -> Configuration {
@@ -231,6 +235,8 @@ pub fn stored_to_configuration(configuration: StoredConfiguration) -> Configurat
         max_size_model_step_preview: configuration
             .max_size_model_step_preview
             .unwrap_or(default.max_size_model_step_preview),
+        mcp_enabled: configuration.mcp_enabled.unwrap_or(default.mcp_enabled),
+        mcp_port: configuration.mcp_port.unwrap_or(default.mcp_port),
     }
 }
 
@@ -292,6 +298,8 @@ impl Default for Configuration {
             thumbnail_rotation: [35, 30, 0],
             watch_downloads_folder: false,
             startup_page: String::from(""),
+            mcp_enabled: false,
+            mcp_port: 35386,
         }
     }
 }

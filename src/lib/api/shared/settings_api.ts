@@ -53,6 +53,8 @@ export interface Configuration {
     thumbnail_rotation : [number, number, number];
     watch_downloads_folder: boolean;
     startup_page: StartupPages;
+    mcp_enabled: boolean;
+    mcp_port: number;
 }
 
 export function convertOrderOptionModelsToEnum(orderOption : OrderOptionModels) : ModelOrderBy {
@@ -144,6 +146,8 @@ export function configurationDefault() : Configuration
         thumbnail_rotation : [35, 30, 0],
         watch_downloads_folder: false,
         startup_page: "",
+        mcp_enabled: false,
+        mcp_port: 35386,
     }
 }
 
