@@ -14,26 +14,32 @@ use axum_login::{
 };
 use axum_messages::MessagesManagerLayer;
 use db::{
-    db_context::{self, DbContext}, group_db, model::User, user_db
+    db_context, group_db, model::User, user_db
 };
 use service::{AppState, Configuration, StoredConfiguration, import_state::ImportState, stored_to_configuration, thumbnail_service};
 use time::{Duration, OffsetDateTime};
 use tokio::{fs, signal, task::AbortHandle};
+use tokio_util::sync::CancellationToken;
 use tower_http::{compression::CompressionLayer, services::{ServeDir, ServeFile}};
 use tower_sessions::cookie::Key;
 use tower_sessions_sqlx_store::SqliteStore;
 
 use crate::{
     controller::{
-        auth_controller, blob_controller, group_controller, label_controller, model_controller, page_controller, resource_controller, share_controller, threemf_controller, user_controller
+        auth_controller, blob_controller, group_controller, label_controller, mcp_controller, model_controller, page_controller, resource_controller, share_controller, threemf_controller, user_controller
     },
+    mcp_host::{McpSettings, WebMcpHost},
     user::{AuthSession, Backend},
     web_app_state::WebAppState, web_import_state::WebImportStateEmitter,
 };
 
+// How long running requests get to finish when the server stops. Docker kills the process after 10 seconds
+const SHUTDOWN_TIMEOUT: tokio::time::Duration = tokio::time::Duration::from_secs(8);
+
 pub struct App {
     app_state: WebAppState,
     session_store: SqliteStore,
+    mcp_settings: McpSettings,
 }
 
 fn expected_env_error_msg(var_name: &str) -> String {
@@ -66,6 +72,9 @@ impl App {
             .unwrap_or("3000".into())
             .parse::<u16>()
             .expect("SERVER_PORT must be a valid u16");
+
+        // Read early, so that a typo stops the server before it changes any data
+        let mcp_settings = McpSettings::from_env();
 
         let config_path =
             env::var("APP_CONFIG_PATH").expect(&expected_env_error_msg("APP_CONFIG_PATH"));
@@ -145,6 +154,7 @@ impl App {
         Ok(Self {
             app_state: web_app_state,
             session_store,
+            mcp_settings,
         })
     }
 
@@ -192,6 +202,26 @@ impl App {
         let db = self.app_state.app_state.db.clone();
         let port = self.app_state.port;
 
+        let mcp_settings = self.mcp_settings;
+        let cancel = CancellationToken::new();
+
+        // Kept apart from the routes below: it uses its own tokens instead of sessions
+        let mcp_router = if mcp_settings.enabled {
+            mcp::router(
+                Arc::new(WebMcpHost {
+                    app_state: self.app_state.clone(),
+                }),
+                mcp::RouterOptions {
+                    public_url: mcp_settings.public_url.clone(),
+                    loopback_only: false,
+                    allow_private_urls: mcp_settings.allow_private_urls,
+                    cancel: cancel.clone(),
+                },
+            )
+        } else {
+            Router::new()
+        };
+
         let app = Router::new()
             .merge(auth_controller::router())
             .merge(blob_controller::router())
@@ -203,12 +233,14 @@ impl App {
             .merge(threemf_controller::router())
             .merge(page_controller::router())
             .merge(share_controller::router())
+            .merge(mcp_controller::router(mcp_settings))
             .with_state(self.app_state)
             .layer(middleware::from_fn(update_session_middleware))
             .layer(MessagesManagerLayer)
             .layer(auth_layer)
             .layer(DefaultBodyLimit::disable())
             .layer(CompressionLayer::new())
+            .merge(mcp_router)
             .fallback_service(serve_dir);
 
         let listener = tokio::net::TcpListener::bind(format!("0.0.0.0:{}", port))
@@ -218,9 +250,21 @@ impl App {
         println!("Server running on port {}", port);
 
         // Ensure we use a shutdown signal to abort the deletion task.
-        axum::serve(listener, app.into_make_service())
-            .with_graceful_shutdown(shutdown_signal(deletion_task.abort_handle(), db))
-            .await?;
+        let server = axum::serve(listener, app.into_make_service())
+            .with_graceful_shutdown(shutdown_signal(deletion_task.abort_handle(), cancel.clone()));
+
+        tokio::select! {
+            result = server => result?,
+            _ = async {
+                cancel.cancelled().await;
+                tokio::time::sleep(SHUTDOWN_TIMEOUT).await;
+            } => println!("Stopping without waiting for the remaining requests"),
+        }
+
+        // Only now, so that requests which were still running could use the database
+        if tokio::time::timeout(tokio::time::Duration::from_secs(1), db.close()).await.is_err() {
+            println!("The database is still in use, stopping anyway");
+        }
 
         deletion_task.await??;
 
@@ -228,7 +272,7 @@ impl App {
     }
 }
 
-async fn shutdown_signal(deletion_task_abort_handle: AbortHandle, db: Arc<DbContext>) {
+async fn shutdown_signal(deletion_task_abort_handle: AbortHandle, cancel: CancellationToken) {
     let ctrl_c = async {
         signal::ctrl_c()
             .await
@@ -251,5 +295,6 @@ async fn shutdown_signal(deletion_task_abort_handle: AbortHandle, db: Arc<DbCont
         _ = terminate => { deletion_task_abort_handle.abort() },
     }
 
-    db.close().await;
+    // Makes /mcp refuse new requests while the running ones finish
+    cancel.cancel();
 }

@@ -12,6 +12,7 @@ axum-login = "0"
 password-auth = "1"
 db = { path = "../db" }
 service = { path = "../service" }
+mcp = { path = "../mcp" }
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 thiserror = "2"

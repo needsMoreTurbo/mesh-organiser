@@ -8,6 +8,7 @@ use crate::{app::App, error::ApplicationError};
 mod app;
 mod controller;
 mod error;
+mod mcp_host;
 mod user;
 mod web_app_state;
 mod web_import_state;

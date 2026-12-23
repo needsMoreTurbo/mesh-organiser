@@ -80,7 +80,7 @@ fn bearer_token(headers: &HeaderMap) -> Option<&str>
 
 /// Returns the URL without trailing slashes, or None if it can't be used. Paths are added to it,
 /// and tools put it inside a quoted shell command.
-pub(crate) fn check_public_url(url: &str) -> Option<String>
+pub fn check_public_url(url: &str) -> Option<String>
 {
     let url = url.trim();
 

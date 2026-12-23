@@ -15,6 +15,7 @@ mod server;
 mod tools;
 
 pub use access::McpCaller;
+pub use auth::check_public_url;
 pub use host::{HostCapabilities, McpHost};
 
 use server::MeshServer;
