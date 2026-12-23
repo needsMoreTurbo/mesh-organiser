@@ -27,6 +27,7 @@ export class SettingsApi implements ISettingsApi {
             SettingSection.UserInterface,
             SettingSection.Users,
             SettingSection.CurrentUser,
+            SettingSection.Mcp,
         ]
     }
 }

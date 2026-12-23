@@ -164,6 +164,7 @@ export enum SettingSection {
     ThumbnailGenerationColorSection,
     BehaviourSectionAllPlatforms,
     CurrentUser,
+    Mcp,
 }
 
 export const ISettingsApi = Symbol('ISettingsApi');

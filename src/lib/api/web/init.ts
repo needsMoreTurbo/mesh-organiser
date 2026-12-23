@@ -34,6 +34,8 @@ import { IThreemfApi } from "../shared/threemf_api";
 import { WebUserAdminApi } from "./user_admin";
 import { WebShareApi } from "./share";
 import { IShareApi } from "../shared/share_api";
+import { WebMcpApi } from "./mcp";
+import { IMcpApi } from "../shared/mcp_api";
 
 export async function initWebApi() : Promise<void> {
     resetContainer();
@@ -112,5 +114,6 @@ export async function initWebApi() : Promise<void> {
     }
     else {
         container.addSingleton(IUserTokenApi, user);
+        container.addSingleton(IMcpApi, new WebMcpApi(request));
     }
 }

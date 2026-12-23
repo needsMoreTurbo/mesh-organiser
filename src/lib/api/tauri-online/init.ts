@@ -28,6 +28,8 @@ import { OnlineLocalApi } from "./local";
 import { OnlineSlicerApi } from "./slicer";
 import { TauriWebImportApi } from "./tauri_import";
 import { IShareApi } from "../shared/share_api";
+import { WebMcpApi } from "../web/mcp";
+import { IMcpApi } from "../shared/mcp_api";
 
 export async function initTauriOnlineAccountApi(user : User, hostUrl : string, appDataDir : string) : Promise<void> {
     const container = getContainer();
@@ -63,4 +65,9 @@ export async function initTauriOnlineAccountApi(user : User, hostUrl : string, a
     container.addSingleton(ISlicerApi, slicerApi);
     container.addSingleton(ITauriImportApi, tauriImportApi);
     container.addSingleton(IShareApi, shareApi);
+
+    // The server's local administrator account doesn't get AI access
+    if (user.id !== 1) {
+        container.addSingleton(IMcpApi, new WebMcpApi(requestApi));
+    }
 }

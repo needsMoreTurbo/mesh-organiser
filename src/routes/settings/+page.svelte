@@ -33,6 +33,7 @@
     import { Textarea } from "$lib/components/ui/textarea/index.js";
     import Checkbox from "$lib/components/ui/checkbox/checkbox.svelte";
     import { ITauriImportApi } from "$lib/api/shared/tauri_import_api";
+    import McpCard from "$lib/components/view/mcp-card.svelte";
 
     const thumbnailApi = getContainer().optional<IThumbnailApi>(IThumbnailApi);
     const localApi = getContainer().optional<ILocalApi>(ILocalApi);
@@ -512,6 +513,10 @@
                 </div>
             </CardContent>
         </Card>
+        {/if}
+
+        {#if sections.includes(SettingSection.Mcp)}
+            <McpCard />
         {/if}
 
         {#if sections.includes(SettingSection.CurrentUser)}

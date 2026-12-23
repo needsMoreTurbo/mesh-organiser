@@ -36,6 +36,7 @@ export class WebSettingsApi implements ISettingsApi {
             SettingSection.ThumbnailGenerationColorSection,
             SettingSection.BehaviourSectionAllPlatforms,
             SettingSection.CurrentUser,
+            SettingSection.Mcp,
         ]
     }
 }
