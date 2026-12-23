@@ -203,7 +203,7 @@ mod delete {
         
         user_db::delete_user(&app_state.app_state.db, user_id).await?;
 
-        export_service::delete_dead_blobs(&app_state.app_state).await?;
+        export_service::delete_dead_blobs_unless_importing(&app_state.app_state).await?;
 
         Ok(StatusCode::NO_CONTENT.into_response())
     }

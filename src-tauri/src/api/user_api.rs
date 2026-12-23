@@ -127,7 +127,7 @@ pub async fn delete_user(
 
     user_db::delete_user(&state.app_state.db, user_id).await?;
 
-    export_service::delete_dead_blobs(&state.app_state).await?;
+    export_service::delete_dead_blobs_unless_importing(&state.app_state).await?;
 
     Ok(())
 }

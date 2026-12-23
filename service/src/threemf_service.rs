@@ -1,14 +1,20 @@
 use std::{path::PathBuf, thread, u32};
 
+use async_zip::{error::ZipError, tokio::read::seek::ZipFileReader};
 use chrono::Utc;
 use db::model::{Model, User};
+use futures::AsyncReadExt;
 use indexmap::IndexMap;
 use itertools::join;
 use regex::Regex;
 use serde::{Deserialize, Serialize};
 use stl_io::Vector;
+use tokio::{fs::File, io::BufReader};
 
 use crate::{AppState, ServiceError, cleanse_evil_from_name, export_service, import_service, import_state::ImportState, open_zip};
+
+// A small 3mf can unpack to more than fits in memory
+const MAX_CONFIG_BYTES: u64 = 32 * 1024 * 1024;
 
 #[derive(Deserialize)]
 pub struct ProjectSettingsConfig {
@@ -117,6 +123,24 @@ pub fn parse_model_settings_config(data: String) -> IndexMap<u32, String> {
     names_map
 }
 
+async fn read_config(zip: &mut ZipFileReader<BufReader<File>>, index: usize) -> Result<String, ServiceError> {
+    let mut file = zip.reader_with_entry(index).await?;
+    let mut contents = Vec::new();
+
+    // The size in the zip can be a lie, so this counts what is really read
+    AsyncReadExt::take(&mut file, MAX_CONFIG_BYTES + 1).read_to_end(&mut contents).await?;
+
+    if contents.len() as u64 > MAX_CONFIG_BYTES {
+        return Err(ServiceError::InternalError("The settings in this 3MF file are too large".to_string()));
+    }
+
+    if file.compute_hash() != file.entry().crc32() {
+        return Err(ZipError::CRC32CheckError.into());
+    }
+
+    String::from_utf8(contents).map_err(|_| ServiceError::InternalError("The settings in this 3MF file are not text".to_string()))
+}
+
 pub async fn fetch_model_settings_config_from_3mf(threemf_path : PathBuf) -> Result<IndexMap<u32, String>, ServiceError> {
     let mut zip = open_zip(threemf_path).await?;
 
@@ -129,9 +153,7 @@ pub async fn fetch_model_settings_config_from_3mf(threemf_path : PathBuf) -> Res
         };
 
         if entry_filename.ends_with("model_settings.config") {
-            let mut file = zip.reader_with_entry(i).await?;
-            let mut contents = String::new();
-            file.read_to_string_checked(&mut contents).await?;
+            let contents = read_config(&mut zip, i).await?;
             return Ok(parse_model_settings_config(contents));
         }
     }
@@ -162,16 +184,12 @@ pub async fn extract_metadata(model : &Model, app_state: &AppState) -> Result<Th
         };
 
         if entry_filename.ends_with("project_settings.config") {
-            let mut file = zip.reader_with_entry(i).await?;
-            let mut contents = String::new();
-            file.read_to_string_checked(&mut contents).await?;
+            let contents = read_config(&mut zip, i).await?;
             return parse_project_settings_config(contents).await;
         }
 
         if entry_filename.ends_with("Slic3r_PE.config") {
-            let mut file = zip.reader_with_entry(i).await?;
-            let mut contents = String::new();
-            file.read_to_string_checked(&mut contents).await?;
+            let contents = read_config(&mut zip, i).await?;
             return parse_slicer_pe_config(contents).await;
         }
     }
@@ -272,4 +290,48 @@ pub async fn extract_models(model : &Model, user: &User, app_state: &AppState) -
     let result = import_service::import_path(temp_dir.to_str().unwrap(), app_state, import_state).await?;
 
     Ok(result)
+}
+
+#[cfg(test)]
+mod tests {
+    use async_zip::{Compression, ZipEntryBuilder, tokio::write::ZipFileWriter};
+
+    use super::*;
+
+    const PART: &str = r#"<part id="1" subtype="normal_part"><metadata key="name" value="Lid"/></part>"#;
+
+    async fn write_3mf(path: &PathBuf, config: &[u8]) {
+        let mut bytes = Vec::new();
+        let mut writer = ZipFileWriter::with_tokio(&mut bytes);
+        let entry = ZipEntryBuilder::new("Metadata/model_settings.config".into(), Compression::Deflate);
+        writer.write_entry_whole(entry, config).await.unwrap();
+        writer.close().await.unwrap();
+
+        // Claim an unpacked size of 1 byte
+        let header = bytes.windows(4).rposition(|bytes| bytes == b"PK\x01\x02").unwrap();
+        bytes[header + 24..header + 28].copy_from_slice(&1u32.to_le_bytes());
+
+        std::fs::write(path, bytes).unwrap();
+    }
+
+    #[test]
+    fn settings_larger_than_the_limit_are_refused() {
+        let path = std::env::temp_dir().join(format!("threemf_settings_test_{}.3mf", std::process::id()));
+        let runtime = tokio::runtime::Builder::new_current_thread().build().unwrap();
+
+        runtime.block_on(async {
+            let mut config = PART.as_bytes().to_vec();
+            config.resize(MAX_CONFIG_BYTES as usize, b' ');
+            write_3mf(&path, &config).await;
+            let names = fetch_model_settings_config_from_3mf(path.clone()).await.unwrap();
+            assert_eq!(names.get(&1).unwrap(), "Lid");
+
+            config.push(b' ');
+            write_3mf(&path, &config).await;
+            let error = fetch_model_settings_config_from_3mf(path.clone()).await.unwrap_err();
+            assert!(matches!(&error, ServiceError::InternalError(message) if message.contains("too large")), "{:?}", error);
+        });
+
+        std::fs::remove_file(&path).unwrap();
+    }
 }

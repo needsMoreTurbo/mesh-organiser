@@ -157,7 +157,7 @@ pub async fn delete_model(
     }
 
     model_db::delete_model(&state.app_state.db, &state.get_current_user(), model_id).await?;
-    export_service::delete_dead_blobs(&state.app_state).await?;
+    export_service::delete_dead_blobs_unless_importing(&state.app_state).await?;
     Ok(())
 }
 
@@ -181,7 +181,7 @@ pub async fn delete_models(
     let model_ids = model.into_iter().map(|m| m.id).collect::<Vec<i64>>();
 
     model_db::delete_models(&state.app_state.db, &state.get_current_user(), &model_ids).await?;
-    export_service::delete_dead_blobs(&state.app_state).await?;
+    export_service::delete_dead_blobs_unless_importing(&state.app_state).await?;
     Ok(())
 }
 

@@ -654,7 +654,7 @@ pub fn run() {
                     let app_state = state.app_state.clone();
                     tauri::async_runtime::spawn(async move {
                         let _ = group_db::delete_dead_groups(&app_state.db).await;
-                        let _ = export_service::delete_dead_blobs(&app_state).await;
+                        let _ = export_service::delete_dead_blobs_unless_importing(&app_state).await;
                     });
                 }
 

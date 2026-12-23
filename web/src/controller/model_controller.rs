@@ -218,7 +218,7 @@ mod put {
 
 mod delete {
     use db::model::User;
-    use service::export_service::delete_dead_blobs;
+    use service::export_service::delete_dead_blobs_unless_importing;
 
     use super::*;
 
@@ -230,7 +230,7 @@ mod delete {
         let user = auth_session.user.unwrap().to_user();
         
         delete_model_inner(&app_state, &user, vec![model_id]).await?;
-        delete_dead_blobs(&app_state.app_state).await?;
+        delete_dead_blobs_unless_importing(&app_state.app_state).await?;
 
         Ok(StatusCode::NO_CONTENT.into_response())
     }
@@ -248,7 +248,7 @@ mod delete {
         let user = auth_session.user.unwrap().to_user();
         
         delete_model_inner(&app_state, &user, params.model_ids).await?;
-        delete_dead_blobs(&app_state.app_state).await?;
+        delete_dead_blobs_unless_importing(&app_state.app_state).await?;
 
         Ok(StatusCode::NO_CONTENT.into_response())
     }

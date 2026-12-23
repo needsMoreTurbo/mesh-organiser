@@ -296,6 +296,17 @@ pub fn get_size_of_blobs(
     Ok(total_size)
 }
 
+/// Like `delete_dead_blobs`, for callers that don't hold the import lock. An import adds a file before the model that
+/// uses it, so this does nothing while one is running. A later clean-up then removes the files.
+pub async fn delete_dead_blobs_unless_importing(app_state: &AppState) -> Result<(), ServiceError> {
+    let Ok(_lock) = app_state.import_mutex.try_lock() else {
+        return Ok(());
+    };
+
+    delete_dead_blobs(app_state).await
+}
+
+/// Only call this while holding `import_mutex`.
 pub async fn delete_dead_blobs(
     app_state: &AppState,
 ) -> Result<(), ServiceError> {
@@ -318,4 +329,48 @@ pub async fn delete_dead_blobs(
         }
     }
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use std::sync::{Arc, Mutex};
+
+    use db::db_context::setup_db;
+
+    use super::*;
+    use crate::Configuration;
+
+    #[test]
+    fn dead_blobs_are_kept_while_an_import_runs() {
+        let dir = std::env::temp_dir().join(format!("dead_blobs_test_{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let runtime = tokio::runtime::Builder::new_current_thread().enable_all().build().unwrap();
+
+        runtime.block_on(async {
+            let path = dir.to_str().unwrap().to_string();
+            let app_state = AppState {
+                db: Arc::new(setup_db(&dir.join("db.sqlite"), &dir.join("backups")).await),
+                configuration: Mutex::new(Configuration { data_path: path.clone(), ..Default::default() }),
+                import_mutex: Default::default(),
+                app_data_path: path,
+            };
+            blob_db::add_blob(&app_state.db, "abc", "stl", 1, None).await.unwrap();
+            let file = app_state.get_model_dir().join("abc.stl");
+            std::fs::write(&file, "a").unwrap();
+
+            let import = app_state.import_mutex.lock().await;
+            delete_dead_blobs_unless_importing(&app_state).await.unwrap();
+            assert!(file.exists());
+            assert!(!blob_db::get_blobs(&app_state.db).await.unwrap().is_empty());
+
+            drop(import);
+            delete_dead_blobs_unless_importing(&app_state).await.unwrap();
+            assert!(!file.exists());
+            assert!(blob_db::get_blobs(&app_state.db).await.unwrap().is_empty());
+
+            app_state.db.close().await;
+        });
+
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
 }
