@@ -45,10 +45,15 @@ rayon = "1"
 tauri-plugin-os = "2"
 db = { path = "../db" }
 service = { path = "../service" }
+mcp = { path = "../mcp" }
+axum = { version = "0" }
 serde_html_form = "0"
 tauri-plugin-http = { version = "2", features = [ "multipart" ] }
 content_disposition = "0.4.0"
 async_zip = { version = "0.0.18", features = ["deflate", "deflate64", "tokio-fs"] }
+
+[dev-dependencies]
+tempfile = "3"
 
 [target.'cfg(windows)'.dependencies]
 winreg = "0"

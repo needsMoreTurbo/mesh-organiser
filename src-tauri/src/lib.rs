@@ -1,3 +1,4 @@
+use crate::mcp_host::{McpController, TauriMcpHost};
 use crate::tauri_app_state::AccountLinkEmit;
 use crate::tauri_app_state::InitialState;
 use crate::tauri_app_state::TauriAppState;
@@ -31,6 +32,7 @@ use std::{
     path::PathBuf,
     sync::{Arc, Mutex},
     thread,
+    time::Duration,
 };
 use strum::IntoEnumIterator;
 use tauri::{AppHandle, Emitter, Manager, State};
@@ -43,6 +45,7 @@ use urlencoding::decode;
 
 mod api;
 mod error;
+mod mcp_host;
 mod tauri_app_state;
 mod tauri_import_state;
 
@@ -63,6 +66,7 @@ async fn get_configuration(
 async fn set_configuration(
     configuration: Configuration,
     state: State<'_, TauriAppState>,
+    mcp_controller: State<'_, McpController>,
     app_handle: AppHandle,
 ) -> Result<(), ApplicationError> {
     let mut configuration = configuration;
@@ -71,6 +75,8 @@ async fn set_configuration(
     if deep_link_state_changed {
         state.configure_deep_links(&app_handle);
     }
+
+    mcp_controller.apply(&state.get_configuration());
 
     Ok(())
 }
@@ -660,7 +666,15 @@ pub fn run() {
 
                 state.configure_deep_links(&app.handle());
 
+                let config = state.get_configuration();
                 app.manage(state);
+
+                // Reads the state managed above
+                let mcp_controller = McpController::new(Arc::new(TauriMcpHost {
+                    app_handle: app.handle().clone(),
+                }));
+                mcp_controller.apply(&config);
+                app.manage(mcp_controller);
             });
             Ok(())
         })
@@ -727,16 +741,36 @@ pub fn run() {
             api::upload_models_to_remote_server,
             api::blobs_to_path,
             api::set_last_sync_time,
+            api::get_mcp_status,
+            api::get_mcp_tokens,
+            api::add_mcp_token,
+            api::delete_mcp_token,
         ])
         .build(tauri::generate_context!())
         .expect("error while running tauri application");
 
-    app.run(|_app_handle, e| {
-        if let tauri::RunEvent::ExitRequested { .. } = e {
-            // Close sqlite db
+    let mut stopped = false;
+
+    app.run(move |_app_handle, e| {
+        // Usually both events arrive, but quitting from the macOS menu or dock only gives the second one
+        if let tauri::RunEvent::ExitRequested { .. } | tauri::RunEvent::Exit = e {
+            if stopped {
+                return;
+            }
+
+            stopped = true;
+
+            // Stop MCP first, as running tool calls still use the db. Then close sqlite db
             tauri::async_runtime::block_on(async move {
+                _app_handle.state::<McpController>().stop().await;
+
                 let app_state = _app_handle.state::<TauriAppState>();
-                app_state.app_state.db.close().await;
+                let close = app_state.app_state.db.close();
+
+                // A tool call that didn't finish in time might still use it
+                if tokio::time::timeout(Duration::from_secs(5), close).await.is_err() {
+                    println!("The database is still in use, closing anyway");
+                }
             });
         }
     });
