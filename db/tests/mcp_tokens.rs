@@ -7,6 +7,7 @@ use db::{
 };
 use sha2::{Digest, Sha256};
 use sqlx::Row;
+use std::time::Duration;
 use tempfile::TempDir;
 
 async fn setup() -> (TempDir, DbContext, User, User)
@@ -161,4 +162,23 @@ async fn last_used_updates_at_most_once_a_minute()
         let last_used = mcp_token_db::get_tokens(&db, &alice).await.unwrap()[0].last_used.clone().unwrap();
         assert_eq!(last_used != stored, should_change);
     }
+}
+
+#[tokio::test]
+async fn fresh_token_authenticates_while_database_is_write_locked()
+{
+    let (_dir, db, alice, _bob) = setup().await;
+
+    let (_, raw) = mcp_token_db::create_token(&db, &alice, "laptop", McpAccess::Edit).await.unwrap();
+    mcp_token_db::authenticate(&db, &raw).await.unwrap().unwrap();
+
+    let mut writer = db.acquire().await.unwrap();
+    sqlx::query("BEGIN IMMEDIATE").execute(&mut *writer).await.unwrap();
+
+    // Well below the 15 second busy timeout
+    let result = tokio::time::timeout(Duration::from_secs(5), mcp_token_db::authenticate(&db, &raw)).await;
+
+    sqlx::query("ROLLBACK").execute(&mut *writer).await.unwrap();
+
+    assert!(result.expect("authentication waited for the write lock").unwrap().is_some());
 }

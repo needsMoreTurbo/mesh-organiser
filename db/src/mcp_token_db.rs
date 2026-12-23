@@ -79,7 +79,7 @@ pub async fn delete_token(db: &DbContext, user: &User, token_id: i64) -> Result<
 }
 
 pub async fn authenticate(db: &DbContext, raw_token: &str) -> Result<Option<(User, McpAccess)>, DbError> {
-    let row = sqlx::query("SELECT token_id, token_user_id, token_access FROM mcp_tokens WHERE token_hash = ?")
+    let row = sqlx::query("SELECT token_id, token_user_id, token_access, token_last_used FROM mcp_tokens WHERE token_hash = ?")
         .bind(hash_token(raw_token))
         .fetch_optional(db)
         .await?;
@@ -96,12 +96,22 @@ pub async fn authenticate(db: &DbContext, raw_token: &str) -> Result<Option<(Use
     let stale_before = (chrono::Utc::now() - chrono::Duration::seconds(LAST_USED_INTERVAL_SECONDS))
         .to_rfc3339_opts(chrono::SecondsFormat::Secs, true);
 
-    sqlx::query("UPDATE mcp_tokens SET token_last_used = ? WHERE token_id = ? AND (token_last_used IS NULL OR token_last_used <= ?)")
-        .bind(time_now())
-        .bind(row.try_get::<i64, _>("token_id")?)
-        .bind(stale_before)
-        .execute(db)
-        .await?;
+    let last_used: Option<String> = row.try_get("token_last_used")?;
+
+    // Even an UPDATE matching no rows takes the write lock, so only run it when the value is stale
+    if last_used.is_none_or(|x| x <= stale_before) {
+        let result = sqlx::query("UPDATE mcp_tokens SET token_last_used = ? WHERE token_id = ? AND (token_last_used IS NULL OR token_last_used <= ?)")
+            .bind(time_now())
+            .bind(row.try_get::<i64, _>("token_id")?)
+            .bind(&stale_before)
+            .execute(db)
+            .await;
+
+        // Bookkeeping only; a valid token stays valid if this fails
+        if let Err(e) = result {
+            eprintln!("Failed to update MCP token last used time: {}", e);
+        }
+    }
 
     Ok(Some((user, McpAccess::from(row.try_get::<i64, _>("token_access")?))))
 }
