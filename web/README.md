@@ -51,6 +51,9 @@ Key|Value|Default|Required
 APP_CONFIG_PATH|Path to the server configuration|-|Yes
 LOCAL_ACCOUNT_PASSWORD|Password for the `local@noemail.com` account|Random key|No
 SERVER_PORT|Port to host Mesh Organiser Web on|3000|No
+MCP_ENABLED|Turns AI access on or off (`true`, `false`, `1` or `0`)|true|No
+PUBLIC_URL|Address clients use to reach the server, e.g. `https://models.example.com`|-|No
+MCP_ALLOW_PRIVATE_URLS|Lets URL imports reach private network addresses (`true` or `false`)|false|No
 
 ### Configuration
 
@@ -78,3 +81,23 @@ After booting the server, in your data folder will be a config.json. This file a
     ]
 }
 ```
+
+## AI access (MCP)
+
+AI assistants such as Claude Code can connect to the server to search, label, group and import models. Access levels, what the assistant can do and the import rules are the same as in the [desktop section](../README.md#ai-access-mcp).
+
+AI access is on by default, but nobody can connect until a user creates a token. Use a named account for this, because the local account cannot create tokens.
+
+1. Open **Settings**, find **AI access (MCP)**, enter a name and choose the access level. Click **Create token**.
+2. Copy the `claude mcp add ...` command shown. The token is only shown once.
+3. Run the command where Claude Code runs.
+
+Tokens are sent with every request, so serve the server over HTTPS. Changing a password does not revoke tokens, so revoke them in **Settings** when needed.
+
+Your reverse proxy must:
+- pass `/mcp` through to the server
+- allow large request bodies on `/mcp/upload/`, because upload links accept model files of up to 2 GiB
+
+For files on the assistant's computer, the server gives a one-time upload link that is valid for 10 minutes. The assistant sends the file with `curl`.
+
+If the proxy does not pass the right host or protocol, set `PUBLIC_URL`. It fixes the address shown in Settings and the upload links.

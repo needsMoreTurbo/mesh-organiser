@@ -60,6 +60,42 @@ Note: To open 'Open in ...' links from these websites, you need to enable them i
     - Importing the same model twice will not duplicate it; it'll be registered as the same model
 - Syncing between the desktop and [server/web](./web/README.md) version
 
+## AI access (MCP)
+
+AI assistants such as Claude Code can search, label, group and import models using the [Model Context Protocol](https://modelcontextprotocol.io/). The desktop app must be open for this to work. For the server, see [AI access in the web folder](./web/README.md#ai-access-mcp).
+
+Setup:
+1. Open **Settings** and tick **Allow AI assistants to connect** in the **AI access (MCP)** card. It is off by default.
+2. Enter a name for the token, choose its access level and click **Create token**.
+3. Run the `claude mcp add ...` command that is shown. It is only shown once, so copy it before you dismiss it.
+
+The app listens on `127.0.0.1` only, so only this computer can connect. The default port is 35386 and can be changed in the same card. Requests still need the token, because other programs on your computer can reach localhost.
+
+Access levels:
+
+Level|What the assistant can do
+---|---
+Read only|Search, view and list models, groups and labels, and view thumbnails
+Read + edit (default)|Also change model details, labels and groups, and import models
+Read, edit + delete|Also delete models and labels, and ungroup models
+
+Tokens:
+- A token always acts as the user who created it.
+- Changing a password does not revoke tokens. Revoke them in **Settings** with the trash button next to the token.
+- With an online account, the card manages the server's tokens instead. A local listener that is already on keeps running and can only be turned off from the local account.
+
+Importing:
+- From a URL, only direct links to a model file or a zip. Pages on sites such as Printables or MakerWorld do not work.
+- From a path on your computer: files and folders can be imported. The original files are never moved or deleted.
+
+Example prompts:
+- `Label my unlabelled models by what they look like`
+- `Group the models that have no group by subject`
+- `Import the STL files in ~/Downloads/benchy and put them in a group called Boats`
+- `Write a short description for each model that has none, based on its thumbnail`
+
+After an assistant changes the library, press **Refresh** on the notice the app shows before you edit the same model. Otherwise your edit saves the old version and overwrites the assistant's changes.
+
 ## Credits
 
 Developed by [Sims](https://github.com/suchmememanyskill)
