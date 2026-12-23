@@ -5,10 +5,13 @@ use bitflags::bitflags;
 use crate::model::{Blob, LabelMeta, ModelGroupMeta};
 
 bitflags! {
-    #[derive(Debug, Default)]
+    #[derive(Debug, Default, Clone, Copy)]
     pub struct ModelFlags: u32 {
         const Printed  = 0b00000001;
         const Favorite = 0b00000010;
+        // The two below are only filters for get_models. They are never stored, serialized or deserialized
+        const Unlabelled = 0b00000100;
+        const Ungrouped  = 0b00001000;
     }
 }
 

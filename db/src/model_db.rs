@@ -83,7 +83,18 @@ pub async fn get_models(db: &DbContext, user : &User, options : ModelFilterOptio
 
     if let Some(model_flags) = options.model_flags
     {
-        seperated.push(format!("(models.model_flags & {}) = {}", model_flags.bits(), model_flags.bits()));
+        let stored = model_flags.intersection(ModelFlags::Printed | ModelFlags::Favorite).bits();
+        seperated.push(format!("(models.model_flags & {}) = {}", stored, stored));
+
+        if model_flags.contains(ModelFlags::Unlabelled)
+        {
+            seperated.push("NOT EXISTS (SELECT 1 FROM models_labels WHERE models_labels.model_id = models.model_id)");
+        }
+
+        if model_flags.contains(ModelFlags::Ungrouped)
+        {
+            seperated.push("models.model_group_id IS NULL");
+        }
     }
 
     if let Some(file_types ) = options.file_types {
