@@ -122,7 +122,8 @@ pub async fn get_models(db: &DbContext, user : &User, options : ModelFilterOptio
     query_builder.push(" GROUP BY models.model_id ");
 
     if let Some(order_by) = options.order_by {
-        query_builder.push(format!("ORDER BY {} ", order_by.to_sql()));
+        // The id breaks ties, so that pages don't overlap or skip models
+        query_builder.push(format!("ORDER BY {}, models.model_id ASC ", order_by.to_sql()));
     }
 
     query_builder.push(format!("LIMIT {} OFFSET {}", options.page_size, offset));
