@@ -869,6 +869,23 @@ async fn paths_that_cannot_be_imported()
     assert_eq!(model_count(&library, &library.alice.user).await, count);
 }
 
+#[tokio::test]
+async fn files_over_1_gib_are_refused()
+{
+    let library = TestLibrary::new().await;
+    let folder = library.file_path("folder");
+    let path = folder.join("huge.stl");
+    std::fs::create_dir(&folder).unwrap();
+    // Takes no space on the disk
+    std::fs::File::create(&path).unwrap().set_len(1024 * 1024 * 1024 + 1).unwrap();
+
+    let error = import_path_error(&library, &path).await;
+    assert_eq!(error, "This file is too large. The limit is 1 GiB for each file");
+
+    let error = import_path_error(&library, &folder).await;
+    assert_eq!(error, "The file \"huge.stl\" in this folder is too large. The limit is 1 GiB for each file");
+}
+
 /// Changes 8 or 4 bytes a number of bytes after the last place where `signature` is.
 fn patch(path: &Path, signature: &[u8], offset: usize, value: &[u8])
 {

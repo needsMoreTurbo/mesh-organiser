@@ -572,3 +572,84 @@ async fn id_lists_are_capped()
 
     assert_eq!(fixture.snapshot().await, before);
 }
+
+#[tokio::test]
+async fn simultaneous_model_updates_both_survive()
+{
+    let fixture = Fixture::new().await;
+    let id = fixture.library.cube_id;
+
+    for round in 0..10 {
+        let (description, link) = (format!("Round {round}"), format!("https://example.com/{round}"));
+        tokio::join!(
+            fixture.ok("update_models", json!({ "models": [{ "id": id, "description": description }] })),
+            fixture.ok("update_models", json!({ "models": [{ "id": id, "link": link }] })),
+        );
+
+        let model = fixture.library.model(fixture.alice(), id).await.unwrap();
+        assert_eq!(model.description, Some(description));
+        assert_eq!(model.link, Some(link));
+    }
+}
+
+#[tokio::test]
+async fn saving_in_the_app_during_a_large_update_is_kept()
+{
+    let fixture = Fixture::new().await;
+    let library = &fixture.library;
+    let db = &library.state.db;
+    let blob_id = library.model(fixture.alice(), library.cube_id).await.unwrap().blob.id;
+    let mut ids = Vec::new();
+
+    for _ in 0..100 {
+        ids.push(model_db::add_model(db, fixture.alice(), "model", blob_id, None, None).await.unwrap());
+    }
+
+    let updates: Vec<Value> = ids.iter().map(|id| json!({ "id": id, "printed": true })).collect();
+    let (first, last) = (ids[0], ids[99]);
+    let save = async {
+        while library.model(fixture.alice(), first).await.unwrap().flags.is_empty() {}
+        model_db::edit_model(db, fixture.alice(), last, "model", None, Some("Saved"), ModelFlags::empty(), None)
+            .await
+            .unwrap();
+    };
+    tokio::join!(fixture.ok("update_models", json!({ "models": updates })), save);
+
+    let model = library.model(fixture.alice(), last).await.unwrap();
+    assert_eq!(model.description.as_deref(), Some("Saved"));
+    assert_eq!(model.flags.bits(), ModelFlags::Printed.bits());
+}
+
+#[tokio::test]
+async fn simultaneous_labelling_adds_one_row()
+{
+    let fixture = Fixture::new().await;
+    let id = fixture.library.cube_id;
+
+    for round in 0..10 {
+        let label = fixture.label(fixture.alice(), &format!("Label {round}")).await;
+        let arguments = json!({ "model_ids": [id], "add_label_ids": [label] });
+        tokio::join!(fixture.ok("label_models", arguments.clone()), fixture.ok("label_models", arguments));
+
+        let model = fixture.library.model(fixture.alice(), id).await.unwrap();
+        assert_eq!(model.labels.iter().filter(|found| found.id == label).count(), 1);
+    }
+}
+
+#[tokio::test]
+async fn simultaneous_labels_with_one_name_create_one()
+{
+    let fixture = Fixture::new().await;
+    let token = &fixture.library.alice.edit_token;
+
+    for round in 0..10 {
+        let arguments = json!({ "name": format!("Label {round}") });
+        let (first, second) = tokio::join!(
+            fixture.server.call_tool(token, "create_label", arguments.clone()),
+            fixture.server.call_tool(token, "create_label", arguments),
+        );
+
+        assert_eq!([first, second].iter().filter(|result| result["isError"] == true).count(), 1);
+        assert_eq!(fixture.labels(fixture.alice()).await.len(), round + 1);
+    }
+}

@@ -92,6 +92,7 @@ impl MeshServer {
 
         // An import adds a file before the model that uses it, which the cleanup must not see in between
         let _lock = lock_imports(&app_state.import_mutex, MAX_IMPORT_WAIT).await?;
+        let _editing = self.shared.edit_lock.lock().await;
 
         // Look again, as the library may have changed while waiting
         let models = owned_models(&app_state.db, user, &ids).await?;
@@ -137,6 +138,7 @@ impl MeshServer {
             return Err(ToolError::new("Give at least one group in group_ids"));
         }
 
+        let _editing = self.shared.edit_lock.lock().await;
         let groups = owned_groups(&db, user, &ids).await?;
         let mut ungrouped: Vec<DissolvedGroup> = Vec::with_capacity(groups.len());
 
@@ -174,6 +176,7 @@ impl MeshServer {
     {
         let user = &caller(&context)?.user;
         let db = self.app_state().db;
+        let _editing = self.shared.edit_lock.lock().await;
         let Some(label) = owned_labels(&db, user, &[params.label_id]).await?.pop() else {
             return Err(ToolError::not_found(format!("Label {}", params.label_id)));
         };

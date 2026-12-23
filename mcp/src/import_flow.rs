@@ -29,9 +29,11 @@ const MAX_LISTED: usize = 100;
 const MAX_NAME_LENGTH: usize = 200;
 const MAX_FOLDER_ENTRIES: usize = 20_000;
 
+/// Each file is read into memory as a whole
+const MAX_FILE_BYTES: u64 = 1024 * 1024 * 1024;
+
 // A small zip can unpack to more than fits in memory or on disk
 const MAX_ZIP_ENTRIES: usize = 20_000;
-const MAX_UNPACKED_FILE_BYTES: u64 = 1024 * 1024 * 1024;
 const MAX_UNPACKED_BYTES: u64 = 4 * 1024 * 1024 * 1024;
 
 pub(crate) enum ImportError {
@@ -385,6 +387,10 @@ async fn check_path(path: &Path, recursive: bool) -> Result<Contents, ImportErro
         return Err(ImportError::refused("This file is empty"));
     }
 
+    if metadata.len() > MAX_FILE_BYTES {
+        return Err(ImportError::refused("This file is too large. The limit is 1 GiB for each file"));
+    }
+
     // These are zip files too
     if path.extension().is_some_and(|extension| extension.eq_ignore_ascii_case("3mf")) {
         open_zip(path).await.map_err(zip_error)?;
@@ -431,6 +437,11 @@ fn check_folder(root: &Path, recursive: bool) -> Result<Contents, ImportError>
             } else if path.is_file() && import_service::is_supported_extension(&path) {
                 if path.to_str().is_none() {
                     return Err(unreadable_name(&path));
+                }
+                if path.metadata().is_ok_and(|metadata| metadata.len() > MAX_FILE_BYTES) {
+                    return Err(ImportError::refused(format!(
+                        "The file \"{}\" in this folder is too large. The limit is 1 GiB for each file", relative_name(&path)
+                    )));
                 }
                 contents.model_count += 1;
             } else {
@@ -483,7 +494,7 @@ async fn check_zip(path: &Path) -> Result<Contents, ImportError>
         let size = entry.uncompressed_size();
         unpacked += size.min(MAX_UNPACKED_BYTES + 1);
 
-        if size > MAX_UNPACKED_FILE_BYTES || unpacked > MAX_UNPACKED_BYTES {
+        if size > MAX_FILE_BYTES || unpacked > MAX_UNPACKED_BYTES {
             return Err(ImportError::refused(
                 "This zip file is too large. The limit is 1 GiB for each file inside it, and 4 GiB for all of them together",
             ));

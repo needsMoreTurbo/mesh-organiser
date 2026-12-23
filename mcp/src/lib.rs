@@ -4,6 +4,7 @@ use axum::{Router, middleware};
 use rmcp::transport::streamable_http_server::{
     StreamableHttpServerConfig, StreamableHttpService, session::local::LocalSessionManager,
 };
+use tokio::sync::Mutex;
 use tokio_util::sync::CancellationToken;
 
 mod access;
@@ -49,6 +50,10 @@ pub(crate) struct Shared {
     pub host: Arc<dyn McpHost>,
     pub options: RouterOptions,
     pub tickets: TicketStore,
+    /// Held by the edit and delete tools from their last look at the library until they are done writing, so that calls at
+    /// the same time don't undo each other's changes. A tool that also needs `AppState::import_mutex` has to lock that
+    /// first, because waiting for an import can take long.
+    pub edit_lock: Mutex<()>,
 }
 
 /// Serves `/mcp`, where every request needs a valid access token. Hosts with upload links also get
@@ -71,7 +76,7 @@ pub fn router(host: Arc<dyn McpHost>, mut options: RouterOptions) -> Router
         config.disable_allowed_hosts()
     };
 
-    let shared = Arc::new(Shared { host, options, tickets: TicketStore::default() });
+    let shared = Arc::new(Shared { host, options, tickets: TicketStore::default(), edit_lock: Mutex::default() });
     let server = MeshServer::new(shared.clone());
 
     let service = StreamableHttpService::new(

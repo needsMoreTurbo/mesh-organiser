@@ -48,6 +48,46 @@ struct ModelUpdate {
     favorite: Option<bool>,
 }
 
+struct CheckedUpdate {
+    id: i64,
+    name: Option<String>,
+    /// Some(None) clears the link
+    link: Option<Option<String>>,
+    description: Option<String>,
+    printed: Option<bool>,
+    favorite: Option<bool>,
+}
+
+impl CheckedUpdate {
+    async fn apply(self, db: &DbContext, user: &User) -> Result<NamedRef, ToolError>
+    {
+        // edit_model overwrites every field, so fill in the current values. These are read as late as possible, because
+        // the user may save something in the app while a call with many models runs
+        let Some(model) = owned_models(db, user, &[self.id]).await?.pop() else {
+            return Err(not_found("Model", &[self.id]));
+        };
+
+        let name = self.name.unwrap_or(model.name);
+        let link = self.link.unwrap_or(model.link);
+        let description = match self.description {
+            Some(description) => Some(description).filter(|text| !text.is_empty()),
+            None => model.description,
+        };
+        let mut flags = model.flags;
+
+        if let Some(printed) = self.printed {
+            flags.set(ModelFlags::Printed, printed);
+        }
+
+        if let Some(favorite) = self.favorite {
+            flags.set(ModelFlags::Favorite, favorite);
+        }
+
+        model_db::edit_model(db, user, model.id, &name, link.as_deref(), description.as_deref(), flags, None).await?;
+        Ok(NamedRef { id: model.id, name })
+    }
+}
+
 #[derive(Serialize, JsonSchema)]
 struct UpdatedModels {
     updated: Vec<NamedRef>,
@@ -453,46 +493,30 @@ impl MeshServer {
                 check_length(description, "A description", MAX_DESCRIPTION)?;
             }
 
-            checked.push((name, link, update.description, update.printed, update.favorite));
+            checked.push(CheckedUpdate {
+                id: update.id,
+                name,
+                link,
+                description: update.description,
+                printed: update.printed,
+                favorite: update.favorite,
+            });
         }
 
-        let models = owned_models(&db, user, &ids).await?;
-        let mut updated: Vec<NamedRef> = Vec::with_capacity(models.len());
+        let _editing = self.shared.edit_lock.lock().await;
+        owned_models(&db, user, &ids).await?;
+        let mut updated: Vec<NamedRef> = Vec::with_capacity(checked.len());
 
-        for (model, (name, link, description, printed, favorite)) in models.into_iter().zip(checked) {
-            // edit_model overwrites every field, so fill in the current values
-            let name = name.unwrap_or(model.name);
-            let link = link.unwrap_or(model.link);
-            let description = match description {
-                Some(description) => Some(description).filter(|text| !text.is_empty()),
-                None => model.description,
-            };
-            let mut flags = model.flags;
-
-            if let Some(printed) = printed {
-                flags.set(ModelFlags::Printed, printed);
-            }
-
-            if let Some(favorite) = favorite {
-                flags.set(ModelFlags::Favorite, favorite);
-            }
-
-            let result = model_db::edit_model(
-                &db, user, model.id, &name, link.as_deref(), description.as_deref(), flags, None,
-            )
-            .await;
-
-            if let Err(error) = result {
-                if updated.is_empty() {
-                    return Err(error.into());
+        for update in checked {
+            match update.apply(&db, user).await {
+                Ok(model) => updated.push(model),
+                Err(error) if updated.is_empty() => return Err(error),
+                Err(error) => {
+                    self.shared.host.library_changed(user.id);
+                    let done: Vec<i64> = updated.iter().map(|model| model.id).collect();
+                    return Err(partly_applied(error, format!("changes to models {}", id_list(&done))));
                 }
-
-                self.shared.host.library_changed(user.id);
-                let done: Vec<i64> = updated.iter().map(|model| model.id).collect();
-                return Err(partly_applied(error, format!("changes to models {}", id_list(&done))));
             }
-
-            updated.push(NamedRef { id: model.id, name });
         }
 
         self.shared.host.library_changed(user.id);
@@ -514,6 +538,7 @@ impl MeshServer {
         let name = checked_name(&params.name, "label", MAX_LABEL_NAME)?;
         let color = params.color.as_deref().map(parse_color).transpose()?.unwrap_or(DEFAULT_LABEL_COLOR);
 
+        let _editing = self.shared.edit_lock.lock().await;
         // A new label has no sub-labels, so putting it under another can't make a loop
         let parent = match params.parent_label_id {
             Some(id) => owned_labels(&db, user, &[id]).await?.pop(),
@@ -553,6 +578,7 @@ impl MeshServer {
 
         let name = params.name.map(|name| checked_name(&name, "label", MAX_LABEL_NAME)).transpose()?;
         let color = params.color.as_deref().map(parse_color).transpose()?;
+        let _editing = self.shared.edit_lock.lock().await;
         let Some(label) = owned_labels(&db, user, &[params.id]).await?.pop() else {
             return Err(not_found("Label", &[params.id]));
         };
@@ -600,6 +626,7 @@ impl MeshServer {
             return Err(ToolError::new(format!("Label {id} is in both add_label_ids and remove_label_ids")));
         }
 
+        let _editing = self.shared.edit_lock.lock().await;
         let models = owned_models(&db, user, &model_ids).await?;
         owned_labels(&db, user, &[add.as_slice(), remove.as_slice()].concat()).await?;
 
@@ -668,6 +695,7 @@ impl MeshServer {
             return Err(ToolError::new("A group needs at least one model in model_ids"));
         }
 
+        let _editing = self.shared.edit_lock.lock().await;
         let models = owned_models(&db, user, &model_ids).await?;
         let resource = match params.resource_id.filter(|id| *id != 0) {
             Some(id) => Some(owned_resource(&db, user, id).await?),
@@ -723,6 +751,7 @@ impl MeshServer {
         }
 
         let name = params.name.map(|name| checked_name(&name, "group", MAX_GROUP_NAME)).transpose()?;
+        let _editing = self.shared.edit_lock.lock().await;
         let Some(group) = owned_groups(&db, user, &[params.id]).await?.pop() else {
             return Err(not_found("Group", &[params.id]));
         };
@@ -778,6 +807,7 @@ impl MeshServer {
             return Err(ToolError::new("Give at least one model in model_ids"));
         }
 
+        let _editing = self.shared.edit_lock.lock().await;
         let Some(group) = owned_groups(&db, user, &[params.group_id]).await?.pop() else {
             return Err(not_found("Group", &[params.group_id]));
         };
