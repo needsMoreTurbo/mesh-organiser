@@ -236,13 +236,11 @@ mod put {
         Json(params): Json<SetLabelsOnModelParams>,
     ) -> Result<Response, ApplicationError> {
         let user = auth_session.user.unwrap().to_user();
-        label_db::remove_all_labels_from_models(&app_state.app_state.db, &user, &[model_id], None)
-            .await?;
-        label_db::add_labels_on_models(
+        label_db::set_labels_on_model(
             &app_state.app_state.db,
             &user,
+            model_id,
             &params.label_ids,
-            &[model_id],
             None,
         )
         .await?;

@@ -50,18 +50,11 @@ pub async fn set_labels_on_model(
     model_id: i64,
     state: State<'_, TauriAppState>,
 ) -> Result<(), ApplicationError> {
-    label_db::remove_all_labels_from_models(
+    label_db::set_labels_on_model(
         &state.app_state.db,
         &state.get_current_user(),
-        &[model_id],
-        None,
-    )
-    .await?;
-    label_db::add_labels_on_models(
-        &state.app_state.db,
-        &state.get_current_user(),
+        model_id,
         &label_ids,
-        &[model_id],
         None,
     )
     .await?;

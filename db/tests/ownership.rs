@@ -131,6 +131,30 @@ async fn cannot_use_foreign_label()
 }
 
 #[tokio::test]
+async fn set_labels_keeps_the_old_ones_when_refused()
+{
+    let f = setup().await;
+    let model_id = f.a.model_ids[0];
+    let other = label_db::add_label(&f.db, &f.a.user, "other", 0, None).await.unwrap();
+    label_db::set_labels_on_model(&f.db, &f.a.user, model_id, &[f.a.label_id], None).await.unwrap();
+    let rows = label_rows(&f.db).await;
+    let before = timestamps(&f.db).await;
+
+    for refused in [f.b.label_id, 9999] {
+        assert!(matches!(label_db::set_labels_on_model(&f.db, &f.a.user, model_id, &[other, refused], None).await, Err(DbError::RowNotFound)));
+    }
+
+    assert!(matches!(label_db::set_labels_on_model(&f.db, &f.b.user, model_id, &[f.b.label_id], None).await, Err(DbError::RowNotFound)));
+    assert_eq!(label_rows(&f.db).await, rows);
+    assert_eq!(timestamps(&f.db).await, before);
+
+    label_db::set_labels_on_model(&f.db, &f.a.user, model_id, &[other, other], None).await.unwrap();
+    assert_eq!(label_rows(&f.db).await, vec![(other, model_id)]);
+    label_db::set_labels_on_model(&f.db, &f.a.user, model_id, &[], None).await.unwrap();
+    assert_eq!(label_rows(&f.db).await, vec![]);
+}
+
+#[tokio::test]
 async fn cannot_unlabel_foreign_model()
 {
     let f = setup().await;

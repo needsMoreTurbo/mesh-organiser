@@ -260,6 +260,17 @@ pub async fn remove_all_labels_from_models(db: &DbContext, user: &User, model_id
     Ok(())
 }
 
+/// Replaces the labels of a model. Unknown labels are refused before the current ones are removed.
+pub async fn set_labels_on_model(db: &DbContext, user: &User, model_id: i64, label_ids: &[i64], update_timestamp : Option<&str>) -> Result<(), DbError>
+{
+    for label_id in label_ids.iter().unique() {
+        let _ = get_unique_id_from_label_id(db, user, *label_id).await?;
+    }
+
+    remove_all_labels_from_models(db, user, &[model_id], update_timestamp).await?;
+    add_labels_on_models(db, user, label_ids, &[model_id], update_timestamp).await
+}
+
 pub async fn add_label(db: &DbContext, user: &User, name: &str, color: i64, update_timestamp : Option<&str>) -> Result<i64, DbError>
 {
     let unique_global_id = random_hex_32();
