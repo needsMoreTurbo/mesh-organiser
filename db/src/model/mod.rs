@@ -6,6 +6,7 @@ mod resource;
 mod user;
 mod blob;
 mod share;
+mod mcp_token;
 
 pub use model::*;
 pub use model_group::*;
@@ -15,3 +16,4 @@ pub use resource::*;
 pub use user::*;
 pub use blob::*;
 pub use share::*;
+pub use mcp_token::*;

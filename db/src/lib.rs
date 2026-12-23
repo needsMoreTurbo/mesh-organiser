@@ -8,6 +8,7 @@ pub mod label_keyword_db;
 pub mod user_db;
 pub mod resource_db;
 pub mod share_db;
+pub mod mcp_token_db;
 mod paginated_response;
 pub use paginated_response::PaginatedResponse;
 mod util;
