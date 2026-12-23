@@ -46,8 +46,10 @@ pub(crate) struct LabelSummary {
     pub name: String,
     /// "#RRGGBB"
     pub color: String,
-    /// Includes models that only have a sub-label of this label
+    /// Counts label assignments including those of sub-labels, so it may exceed the number of models
     pub model_count: i64,
+    /// Whether this is a sub-label of another label
+    pub has_parent: bool,
     pub sub_labels: Vec<NamedRef>,
 }
 
@@ -125,6 +127,7 @@ impl From<&Label> for LabelSummary {
             name: label.meta.name.clone(),
             color: format!("#{:06X}", label.meta.color & 0xFFFFFF),
             model_count: label.model_count,
+            has_parent: label.has_parent,
             sub_labels: label.children.iter().map(NamedRef::from).collect(),
         }
     }

@@ -5,6 +5,7 @@ mod delete;
 mod edit;
 mod import;
 mod read;
+mod read_types;
 
 use crate::error::ToolError;
 
