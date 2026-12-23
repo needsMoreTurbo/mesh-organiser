@@ -186,11 +186,11 @@ pub async fn add_labels_on_models(db: &DbContext, user: &User, label_ids: &[i64]
     // Permission checks, done before anything is written
     model_db::ensure_models_owned(db, user, model_ids).await?;
 
-    for label_id in label_ids {
+    for label_id in label_ids.iter().unique() {
         let _ = get_unique_id_from_label_id(db, user, *label_id).await?;
     }
 
-    for label_id in label_ids {
+    for label_id in label_ids.iter().unique() {
         for model_id in model_ids.iter().unique() {
             sqlx::query!(
                 "INSERT INTO models_labels (label_id, model_id) VALUES (?, ?)",
@@ -211,7 +211,7 @@ pub async fn remove_labels_from_models(db: &DbContext, user: &User, label_ids: &
 {
     let label_global_ids = get_unique_ids_from_label_ids(db, user, label_ids).await?;
 
-    if label_global_ids.values().len() != label_ids.len() {
+    if label_global_ids.values().len() != label_ids.iter().unique().count() {
         return Err(DbError::RowNotFound);
     }
 

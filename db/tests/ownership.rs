@@ -1,4 +1,5 @@
 use db::model::User;
+use db::DbError;
 use db::{blob_db, db_context::{self, DbContext}, group_db, label_db, model_db, user_db};
 use sqlx::Row;
 use tempfile::TempDir;
@@ -83,8 +84,8 @@ async fn cannot_group_foreign_model()
     let before = timestamps(&f.db).await;
     let ids = vec![f.a.model_ids[0], f.b.model_ids[0]];
 
-    assert!(group_db::set_group_id_on_models(&f.db, &f.a.user, Some(f.a.group_id), ids.clone(), None).await.is_err());
-    assert!(group_db::set_group_id_on_models(&f.db, &f.a.user, None, ids, None).await.is_err());
+    assert!(matches!(group_db::set_group_id_on_models(&f.db, &f.a.user, Some(f.a.group_id), ids.clone(), None).await, Err(DbError::RowNotFound)));
+    assert!(matches!(group_db::set_group_id_on_models(&f.db, &f.a.user, None, ids, None).await, Err(DbError::RowNotFound)));
 
     assert_eq!(group_of(&f.db, f.a.model_ids[0]).await, None);
     assert_eq!(group_of(&f.db, f.b.model_ids[0]).await, Some(f.b.group_id));
@@ -97,7 +98,7 @@ async fn cannot_use_foreign_group()
     let f = setup().await;
     let before = timestamps(&f.db).await;
 
-    assert!(group_db::set_group_id_on_models(&f.db, &f.a.user, Some(f.b.group_id), vec![f.a.model_ids[0]], None).await.is_err());
+    assert!(matches!(group_db::set_group_id_on_models(&f.db, &f.a.user, Some(f.b.group_id), vec![f.a.model_ids[0]], None).await, Err(DbError::RowNotFound)));
 
     assert_eq!(group_of(&f.db, f.a.model_ids[0]).await, None);
     assert_eq!(timestamps(&f.db).await, before);
@@ -110,7 +111,7 @@ async fn cannot_label_foreign_model()
     let before = timestamps(&f.db).await;
     let ids = [f.a.model_ids[0], f.b.model_ids[0]];
 
-    assert!(label_db::add_labels_on_models(&f.db, &f.a.user, &[f.a.label_id], &ids, None).await.is_err());
+    assert!(matches!(label_db::add_labels_on_models(&f.db, &f.a.user, &[f.a.label_id], &ids, None).await, Err(DbError::RowNotFound)));
 
     assert_eq!(label_rows(&f.db).await, vec![]);
     assert_eq!(timestamps(&f.db).await, before);
@@ -123,7 +124,7 @@ async fn cannot_use_foreign_label()
     let before = timestamps(&f.db).await;
     let labels = [f.a.label_id, f.b.label_id];
 
-    assert!(label_db::add_labels_on_models(&f.db, &f.a.user, &labels, &[f.a.model_ids[0]], None).await.is_err());
+    assert!(matches!(label_db::add_labels_on_models(&f.db, &f.a.user, &labels, &[f.a.model_ids[0]], None).await, Err(DbError::RowNotFound)));
 
     assert_eq!(label_rows(&f.db).await, vec![]);
     assert_eq!(timestamps(&f.db).await, before);
@@ -148,7 +149,7 @@ async fn cannot_unlabel_foreign_model()
     let before = timestamps(&f.db).await;
     let ids = [f.a.model_ids[0], f.b.model_ids[0]];
 
-    assert!(label_db::remove_labels_from_models(&f.db, &f.a.user, &[f.a.label_id], &ids, None).await.is_err());
+    assert!(matches!(label_db::remove_labels_from_models(&f.db, &f.a.user, &[f.a.label_id], &ids, None).await, Err(DbError::RowNotFound)));
 
     assert_eq!(label_rows(&f.db).await, rows);
     assert_eq!(timestamps(&f.db).await, before);
@@ -179,5 +180,11 @@ async fn owner_can_group_and_label()
     label_db::add_labels_on_models(&f.db, &f.a.user, &[f.a.label_id], &[], None).await.unwrap();
     label_db::remove_labels_from_models(&f.db, &f.a.user, &[f.a.label_id], &[], None).await.unwrap();
     label_db::remove_labels_from_models(&f.db, &f.a.user, &[f.a.label_id], &ids, None).await.unwrap();
+    assert_eq!(label_rows(&f.db).await, vec![]);
+
+    let labels = [f.a.label_id, f.a.label_id];
+    label_db::add_labels_on_models(&f.db, &f.a.user, &labels, &ids, None).await.unwrap();
+    assert_eq!(label_rows(&f.db).await, vec![(f.a.label_id, first), (f.a.label_id, second)]);
+    label_db::remove_labels_from_models(&f.db, &f.a.user, &labels, &ids, None).await.unwrap();
     assert_eq!(label_rows(&f.db).await, vec![]);
 }

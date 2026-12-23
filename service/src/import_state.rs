@@ -1,6 +1,6 @@
 use std::fmt::Debug;
 
-use db::{group_db, model::User};
+use db::{group_db, model::User, model_db};
 use serde::Serialize;
 use strum::Display;
 
@@ -180,6 +180,13 @@ impl ImportState {
         let user = &self.user;
         for set in self.imported_models.iter_mut() {
             if set.group_id.is_some() || set.group_name.is_none() || set.model_ids.is_empty() {
+                continue;
+            }
+
+            // Models may have been deleted since they were imported
+            let existing = model_db::get_models_via_ids(&state.db, user, set.model_ids.clone()).await?;
+            set.model_ids.retain(|id| existing.iter().any(|model| model.id == *id));
+            if set.model_ids.is_empty() {
                 continue;
             }
 

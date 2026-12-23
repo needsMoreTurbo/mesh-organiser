@@ -1,4 +1,3 @@
-use indexmap::IndexMap;
 use itertools::{Itertools, join};
 use serde::de;
 use sqlx::{Execute, QueryBuilder, query};
@@ -315,30 +314,6 @@ pub async fn get_unique_id_from_model_id(db: &DbContext, model_id: i64) -> Resul
     .await?;
 
     Ok(row.model_unique_global_id)
-}
-
-pub async fn get_unique_ids_from_model_ids(db: &DbContext, model_ids: Vec<i64>) -> Result<IndexMap<i64, String>, DbError>
-{
-    let ids_placeholder = join(model_ids.iter(), ",");
-
-    let query = format!(
-        "SELECT model_id, model_unique_global_id FROM models WHERE model_id IN ({})",
-        ids_placeholder
-    );
-
-    let rows = sqlx::query(&query)
-        .fetch_all(db)
-        .await?;
-
-    let mut id_map = IndexMap::new();
-
-    for row in rows {
-        let id: i64 = row.get("model_id");
-        let unique_id: String = row.get("model_unique_global_id");
-        id_map.insert(id, unique_id);
-    }
-
-    Ok(id_map)
 }
 
 // TODO: Can we make a get model via sha256?
