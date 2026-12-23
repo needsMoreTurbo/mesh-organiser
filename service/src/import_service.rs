@@ -5,7 +5,6 @@ use crate::import_state::{ImportState, ImportStatus, ImportedModelsSet};
 use crate::util::{self, read_file_as_text};
 use async_zip::ZipEntryBuilder;
 use async_zip::tokio::read;
-use async_zip::tokio::read::seek::ZipFileReader;
 use async_zip::tokio::write::ZipFileWriter;
 use db::{blob_db, label_db, label_keyword_db, model_db};
 use db::model::{FileType, Model, User};
@@ -15,7 +14,7 @@ use itertools::Itertools;
 use serde::Serialize;
 use sha2::{Digest, Sha256};
 use tokio::fs::File;
-use tokio::io::{AsyncRead, AsyncReadExt, AsyncWriteExt, BufReader};
+use tokio::io::{AsyncRead, AsyncReadExt, AsyncWriteExt};
 use tokio::sync::Mutex;
 use tokio::task::{JoinSet, spawn_blocking};
 use std::fs::{self, read_dir};
@@ -392,9 +391,7 @@ async fn import_models_from_zip(
     }
 
     {
-        let zip_file = File::open(path).await?;
-        let buffered_reader = BufReader::new(zip_file);
-        let mut archive = ZipFileReader::with_tokio(buffered_reader).await?;
+        let mut archive = util::open_zip(path).await?;
 
         let len = archive.file().entries().len();
 
@@ -556,9 +553,7 @@ fn get_model_count_from_dir(
 async fn get_model_count_from_zip(
     path: &str,
 ) -> Result<usize, ServiceError> {
-    let file = File::open(path).await?;
-    let mut buffered_reader = BufReader::new(file);
-    let zip = ZipFileReader::with_tokio(&mut buffered_reader).await?;
+    let zip = util::open_zip(path).await?;
     let mut count = 0;
 
     for entry in zip.file().entries() {

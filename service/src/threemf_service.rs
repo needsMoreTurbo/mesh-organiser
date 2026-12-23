@@ -1,6 +1,5 @@
 use std::{path::PathBuf, thread, u32};
 
-use async_zip::tokio::read::seek::ZipFileReader;
 use chrono::Utc;
 use db::model::{Model, User};
 use indexmap::IndexMap;
@@ -8,9 +7,8 @@ use itertools::join;
 use regex::Regex;
 use serde::{Deserialize, Serialize};
 use stl_io::Vector;
-use tokio::{fs::File, io::BufReader};
 
-use crate::{AppState, ServiceError, cleanse_evil_from_name, export_service, import_service, import_state::ImportState};
+use crate::{AppState, ServiceError, cleanse_evil_from_name, export_service, import_service, import_state::ImportState, open_zip};
 
 #[derive(Deserialize)]
 pub struct ProjectSettingsConfig {
@@ -120,9 +118,7 @@ pub fn parse_model_settings_config(data: String) -> IndexMap<u32, String> {
 }
 
 pub async fn fetch_model_settings_config_from_3mf(threemf_path : PathBuf) -> Result<IndexMap<u32, String>, ServiceError> {
-    let zip_file = File::open(threemf_path).await?;
-    let mut buffered_reader = BufReader::new(zip_file);
-    let mut zip = ZipFileReader::with_tokio(&mut buffered_reader).await?;
+    let mut zip = open_zip(threemf_path).await?;
 
     let entries : Vec<_> = zip.file().entries().iter().cloned().collect();
 
@@ -155,9 +151,7 @@ pub async fn extract_metadata(model : &Model, app_state: &AppState) -> Result<Th
 
     let theemf_path = export_service::get_path_from_model(&temp_dir, &model, app_state, true).await?;
     
-    let zip_file = File::open(theemf_path).await?;
-    let mut buffered_reader = BufReader::new(zip_file);
-    let mut zip = ZipFileReader::with_tokio(&mut buffered_reader).await?;
+    let mut zip = open_zip(theemf_path).await?;
 
     let entries : Vec<_> = zip.file().entries().iter().cloned().collect();
 
