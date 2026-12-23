@@ -6,10 +6,3 @@ mod edit;
 mod import;
 mod read;
 mod read_types;
-
-use crate::error::ToolError;
-
-fn not_implemented() -> Result<String, ToolError>
-{
-    Err(ToolError::new("This tool is not implemented yet"))
-}

@@ -11,7 +11,9 @@ mod auth;
 mod dto;
 mod error;
 mod host;
+mod import_flow;
 mod server;
+mod tickets;
 mod tools;
 
 pub use access::McpCaller;
@@ -19,6 +21,7 @@ pub use auth::check_public_url;
 pub use host::{HostCapabilities, McpHost};
 
 use server::MeshServer;
+use tickets::TicketStore;
 
 const MAX_REQUEST_BODY_BYTES: usize = 1024 * 1024;
 
@@ -45,9 +48,11 @@ pub struct RouterOptions {
 pub(crate) struct Shared {
     pub host: Arc<dyn McpHost>,
     pub options: RouterOptions,
+    pub tickets: TicketStore,
 }
 
-/// Serves `/mcp`. Every request to it needs a valid access token.
+/// Serves `/mcp`, where every request needs a valid access token. Hosts with upload links also get
+/// `/mcp/upload/{ticket}`, which has its own limit for the size of uploads.
 pub fn router(host: Arc<dyn McpHost>, mut options: RouterOptions) -> Router
 {
     options.public_url = options.public_url.and_then(|url| auth::check_public_url(&url));
@@ -66,7 +71,7 @@ pub fn router(host: Arc<dyn McpHost>, mut options: RouterOptions) -> Router
         config.disable_allowed_hosts()
     };
 
-    let shared = Arc::new(Shared { host, options });
+    let shared = Arc::new(Shared { host, options, tickets: TicketStore::default() });
     let server = MeshServer::new(shared.clone());
 
     let service = StreamableHttpService::new(
@@ -76,9 +81,14 @@ pub fn router(host: Arc<dyn McpHost>, mut options: RouterOptions) -> Router
     );
 
     // route_layer leaves requests to other paths alone, so this router can be merged into another
-    Router::new()
+    let mut router = Router::new()
         .route_service("/mcp", service)
-        .route_layer(middleware::from_fn_with_state(shared.clone(), auth::require_token))
-        // Routes that need no token go here, so that the layer below still covers them
-        .route_layer(middleware::from_fn_with_state(shared, auth::refuse_after_cancel))
+        .route_layer(middleware::from_fn_with_state(shared.clone(), auth::require_token));
+
+    // Routes that need no token go here, so that the layer below still covers them
+    if shared.host.capabilities().upload_links {
+        router = router.merge(tickets::upload_router(shared.clone()));
+    }
+
+    router.route_layer(middleware::from_fn_with_state(shared, auth::refuse_after_cancel))
 }

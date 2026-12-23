@@ -3,6 +3,7 @@ pub mod export_service;
 pub mod import_service;
 pub mod import_state;
 pub mod resource_service;
+pub mod safe_download;
 pub mod slicer_service;
 pub mod threemf_service;
 pub mod thumbnail_service;

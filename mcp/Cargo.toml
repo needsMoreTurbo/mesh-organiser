@@ -4,7 +4,7 @@ version = "0.1.0"
 edition = "2024"
 
 [dependencies]
-axum = { version = "0", features = ["json"] }
+axum = { version = "0", features = ["json", "multipart"] }
 base64 = "0.22"
 db = { path = "../db" }
 futures = "0"
@@ -13,13 +13,14 @@ schemars = "1"
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 service = { path = "../service" }
-tokio = { version = "1", features = ["fs", "time"] }
+sha2 = "0"
+tempfile = "3"
+tokio = { version = "1", features = ["fs", "io-util", "rt", "sync", "time"] }
 tokio-util = "0"
 
 [dev-dependencies]
 async_zip = { version = "0.0.18", features = ["deflate", "tokio-fs"] }
-tempfile = "3"
-tokio = { version = "1", features = ["macros", "rt-multi-thread", "sync", "time"] }
+tokio = { version = "1", features = ["macros", "net", "rt-multi-thread", "test-util"] }
 tower = { version = "0", features = ["util"] }
 
 [patch.crates-io]

@@ -2061,6 +2061,8 @@ dependencies = [
  "serde",
  "serde_json",
  "service",
+ "sha2",
+ "tempfile",
  "tokio",
  "tokio-util",
 ]
