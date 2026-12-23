@@ -183,11 +183,15 @@ pub async fn get_unique_ids_from_label_ids(db: &DbContext, user: &User, label_id
 
 pub async fn add_labels_on_models(db: &DbContext, user: &User, label_ids: &[i64], model_ids: &[i64], update_timestamp : Option<&str>) -> Result<(), DbError>
 {
-    for label_id in label_ids {
-        // Permission check
-        let _ = get_unique_id_from_label_id(db, user, *label_id).await?;
+    // Permission checks, done before anything is written
+    model_db::ensure_models_owned(db, user, model_ids).await?;
 
-        for model_id in model_ids {
+    for label_id in label_ids {
+        let _ = get_unique_id_from_label_id(db, user, *label_id).await?;
+    }
+
+    for label_id in label_ids {
+        for model_id in model_ids.iter().unique() {
             sqlx::query!(
                 "INSERT INTO models_labels (label_id, model_id) VALUES (?, ?)",
                 label_id,
@@ -211,11 +215,7 @@ pub async fn remove_labels_from_models(db: &DbContext, user: &User, label_ids: &
         return Err(DbError::RowNotFound);
     }
 
-    let model_global_ids = model_db::get_unique_ids_from_model_ids(db, model_ids.to_vec()).await?;
-
-    if model_global_ids.values().len() != model_ids.len() {
-        return Err(DbError::RowNotFound);
-    }
+    model_db::ensure_models_owned(db, user, model_ids).await?;
 
     let joined_labels = join(label_ids.iter(), ",");
     let joined_models = join(model_ids.iter(), ",");

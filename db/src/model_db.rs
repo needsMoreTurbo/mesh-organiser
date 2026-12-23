@@ -186,6 +186,29 @@ pub async fn get_models_via_ids(db: &DbContext, user: &User, ids: Vec<i64>) -> R
     Ok(paginated_response.items)
 }
 
+// Errors with RowNotFound unless every id belongs to a model of this user
+pub async fn ensure_models_owned(db: &DbContext, user: &User, ids: &[i64]) -> Result<(), DbError>
+{
+    let unique_ids = ids.iter().unique().collect::<Vec<_>>();
+
+    let query = format!(
+        "SELECT COUNT(*) as count FROM models WHERE model_user_id = ? AND model_id IN ({})",
+        join(unique_ids.iter(), ",")
+    );
+
+    let count: i64 = sqlx::query(&query)
+        .bind(user.id)
+        .fetch_one(db)
+        .await?
+        .get("count");
+
+    if count as usize != unique_ids.len() {
+        return Err(DbError::RowNotFound);
+    }
+
+    Ok(())
+}
+
 pub async fn add_model(db: &DbContext, user: &User, name: &str, blob_id: i64, link: Option<&str>, update_timestamp : Option<&str>) -> Result<i64, DbError>
 {
     let now = time_now();

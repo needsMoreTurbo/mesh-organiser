@@ -141,16 +141,15 @@ pub async fn get_groups(db: &DbContext, user : &User, options : GroupFilterOptio
     })
 }
 
-async fn get_unique_id_from_group_id(db: &DbContext, group_id: i64) -> Result<String, DbError>
+async fn get_unique_id_from_group_id(db: &DbContext, user: &User, group_id: i64) -> Result<String, DbError>
 {
-    let row = sqlx::query!(
-        "SELECT group_unique_global_id FROM models_group WHERE group_id = ?",
-        group_id
-    )
-    .fetch_one(db)
-    .await?;
+    let row = sqlx::query("SELECT group_unique_global_id FROM models_group WHERE group_id = ? AND group_user_id = ?")
+        .bind(group_id)
+        .bind(user.id)
+        .fetch_one(db)
+        .await?;
 
-    Ok(row.group_unique_global_id)
+    Ok(row.get("group_unique_global_id"))
 }
 
 async fn get_unqiue_ids_from_group_ids(db: &DbContext, group_ids: &[i64]) -> Result<IndexMap<i64, String>, DbError>
@@ -186,6 +185,7 @@ pub async fn set_group_id_on_models(
     // TODO: Remove clone
     let now = time_now();
     let timestamp = update_timestamp.unwrap_or(&now);
+    model_db::ensure_models_owned(db, user, &model_ids).await?;
     let models = model_db::get_models_via_ids(db, user, model_ids.clone()).await?;
     let mut old_group_ids: Vec<i64> = models.iter().filter_map(|m| m.group.as_ref().map(|g| g.id)).unique().collect();
     let mut group_ids = get_unqiue_ids_from_group_ids(db, &old_group_ids).await?;
@@ -195,7 +195,7 @@ pub async fn set_group_id_on_models(
     }
 
     if let Some(gid) = group_id {
-        let hex = get_unique_id_from_group_id(db, gid).await?;
+        let hex = get_unique_id_from_group_id(db, user, gid).await?;
         group_ids.insert(gid, hex);
         old_group_ids.push(gid);
     }
