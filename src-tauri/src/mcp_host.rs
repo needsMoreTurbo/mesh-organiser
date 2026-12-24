@@ -22,6 +22,9 @@ use crate::tauri_app_state::TauriAppState;
 /// How long running tool calls get to finish when the app closes
 const SHUTDOWN_TIMEOUT: Duration = Duration::from_secs(3);
 
+/// How long to keep trying a port that is in use, before telling the user
+const PORT_TIMEOUT: Duration = Duration::from_millis(500);
+
 pub struct TauriMcpHost {
     pub app_handle: AppHandle,
 }
@@ -65,7 +68,8 @@ const OFF: Settings = Settings {
 
 struct State {
     requested: Settings,
-    applied: Settings,
+    /// None while starting or stopping
+    applied: Option<Settings>,
     /// Why the applied settings don't work
     error: Option<String>,
 }
@@ -84,7 +88,7 @@ impl McpController {
     pub fn new(host: Arc<dyn McpHost>) -> Self {
         let (state, changes) = watch::channel(State {
             requested: OFF,
-            applied: OFF,
+            applied: Some(OFF),
             error: None,
         });
         let stopping = CancellationToken::new();
@@ -122,7 +126,7 @@ impl McpController {
     pub fn status(&self) -> McpStatus {
         let state = self.state.borrow();
         let Settings { enabled, port } = state.requested;
-        let applied = state.requested == state.applied;
+        let applied = Some(state.requested) == state.applied;
 
         McpStatus {
             enabled,
@@ -176,6 +180,9 @@ async fn run(
             continue;
         }
 
+        // The settings may be changed back before this is done
+        state.send_modify(|state| state.applied = None);
+
         if let Some(old) = server.take() {
             old.cancel.cancel();
             old.released.cancelled().await;
@@ -197,7 +204,7 @@ async fn run(
 
         applied = requested;
         state.send_modify(|state| {
-            state.applied = applied;
+            state.applied = Some(applied);
             state.error = error;
         });
     }
@@ -210,9 +217,23 @@ async fn run(
 
     state.send_modify(|state| {
         state.requested = OFF;
-        state.applied = OFF;
+        state.applied = Some(OFF);
         state.error = None;
     });
+}
+
+/// After a restart the system may need a moment before the port that was just closed can be used again.
+async fn bind(port: u16) -> io::Result<TcpListener> {
+    let started = time::Instant::now();
+
+    loop {
+        match TcpListener::bind((Ipv4Addr::LOCALHOST, port)).await {
+            Err(e) if e.kind() == ErrorKind::AddrInUse && started.elapsed() < PORT_TIMEOUT => {
+                time::sleep(Duration::from_millis(5)).await;
+            }
+            result => return result,
+        }
+    }
 }
 
 async fn start(
@@ -227,9 +248,7 @@ async fn start(
         ));
     }
 
-    let listener = TcpListener::bind((Ipv4Addr::LOCALHOST, port))
-        .await
-        .map_err(|e| match e.kind() {
+    let listener = bind(port).await.map_err(|e| match e.kind() {
             ErrorKind::AddrInUse => format!(
                 "Port {} is already in use by another program. Choose another port.",
                 port
@@ -378,7 +397,7 @@ mod tests {
         let mut changes = controller.state.subscribe();
         time::timeout(
             Duration::from_secs(2),
-            changes.wait_for(|state| state.requested == state.applied),
+            changes.wait_for(|state| Some(state.requested) == state.applied),
         )
         .await
         .expect("settings were not applied in time")
