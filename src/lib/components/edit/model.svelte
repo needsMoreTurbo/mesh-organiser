@@ -113,7 +113,15 @@
         });
     })
 
-    const save_model_debounced = debounce(async (edited_model: Model) => {
+    // The copy is taken when the timer fires, so that it has changes made in the meantime.
+    // The model is passed along, so that closing or switching the panel doesn't change which one is saved
+    const save_model_debounced = debounce(async (target: Model) => {
+        const edited_model = $state.snapshot(target) as Model;
+
+        if (!edited_model.name) {
+            return;
+        }
+
         console.log("Saving model");
         console.log(edited_model);
         await modelApi.editModel(edited_model);
@@ -123,13 +131,11 @@
 
     async function onUpdateModel()
     {
-        let snapshot = $state.snapshot(model);
-
-        if (!snapshot.name) {
+        if (!model.name) {
             return;
         }
 
-        save_model_debounced(snapshot);
+        save_model_debounced(model);
     }
 
     async function onDelete() {

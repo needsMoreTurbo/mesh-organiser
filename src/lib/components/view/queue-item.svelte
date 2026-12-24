@@ -112,13 +112,13 @@
                 {@render MoveButton(props.top, "Move to top", `Move ${name} to the top`, ArrowUpToLine)}
                 {@render MoveButton(props.up, "Move up", `Move ${name} up`, ChevronUp)}
                 {@render MoveButton(props.down, "Move down", `Move ${name} down`, ChevronDown)}
-                <Button size="sm" variant="secondary" disabled={props.busy} onclick={() => props.onStatus("Printing")}>Start</Button>
-                <Button size="sm" disabled={props.busy} onclick={() => props.onStatus("Done")}>Done</Button>
+                <Button size="sm" variant="secondary" disabled={props.busy} aria-label="Start: {name}" onclick={() => props.onStatus("Printing")}>Start</Button>
+                <Button size="sm" disabled={props.busy} aria-label="Done: {name}" onclick={() => props.onStatus("Done")}>Done</Button>
             {:else if props.item.status === "Printing"}
-                <Button size="sm" disabled={props.busy} onclick={() => props.onStatus("Done")}>Done</Button>
-                <Button size="sm" variant="secondary" disabled={props.busy} onclick={() => props.onStatus("Waiting")}>Back to waiting</Button>
+                <Button size="sm" disabled={props.busy} aria-label="Done: {name}" onclick={() => props.onStatus("Done")}>Done</Button>
+                <Button size="sm" variant="secondary" disabled={props.busy} aria-label="Back to waiting: {name}" onclick={() => props.onStatus("Waiting")}>Back to waiting</Button>
             {:else}
-                <Button size="sm" variant="secondary" disabled={props.busy} onclick={props.onQueueAgain}>Queue again</Button>
+                <Button size="sm" variant="secondary" disabled={props.busy} aria-label="Queue again: {name}" onclick={props.onQueueAgain}>Queue again</Button>
             {/if}
             <Button size="icon" variant="ghost" class="h-9 w-9" title="Remove" aria-label="Remove {name} from the queue" disabled={props.busy} onclick={props.onRemove}>
                 <Trash2 />

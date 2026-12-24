@@ -27,9 +27,11 @@
     let loaded = $state(false);
     let loadFailed = $state(false);
 
-    // The model in the side panel, which edits it, and the same model as the server last sent it
+    // The model in the side panel, which edits it
     let selected = $state<Model|null>(null);
-    let selectedOnServer: Model|null = null;
+    // Every model that has been in the panel, with the same model as the server last sent it.
+    // A closed one can still have a save waiting, so it is kept up to date too
+    const opened = new Map<number, { model: Model, onServer: Model }>();
 
     // Text in the fields lives here, so that loading the list again doesn't overwrite it
     const drafts = new SvelteMap<string, { text: string, saved: boolean }>();
@@ -101,7 +103,7 @@
         loaded = true;
         loadFailed = false;
         sidebarState.queueCount = newItems.filter(x => x.status !== "Done").length;
-        updateSelected(newModels);
+        updateOpened(newModels);
         await tick();
 
         if (field && document.activeElement !== active) {
@@ -126,52 +128,69 @@
         }
     }
 
-    // Brings changes made on the server into the open panel. Otherwise its next save would undo them
-    function updateSelected(newModels: Map<number, Model>) {
-        if (!selected) {
-            return;
+    // Labels and groups can hold the same things in another order, or with other fields
+    function comparable(key: keyof Model, model: Model) : string {
+        if (key === "labels") {
+            return JSON.stringify(model.labels.map(x => [x.id, x.name, x.color]).sort((a, b) => Number(a[0]) - Number(b[0])));
         }
 
-        const fresh = newModels.get(selected.id);
-        const old = selectedOnServer!;
-
-        // Deleted, or no longer in the queue
-        if (!fresh) {
-            selected = null;
-            return;
+        if (key === "group") {
+            return JSON.stringify(model.group ? [model.group.id, model.group.name] : null);
         }
 
+        return JSON.stringify(model[key]);
+    }
+
+    // Brings changes made on the server into the panel. Otherwise its next save would undo them.
+    // Fields that were changed in the panel are left alone
+    function mergeFromServer(model: Model, old: Model, fresh: Model) {
         for (const key of Object.keys(fresh) as (keyof Model)[]) {
-            if (key !== "flags" && JSON.stringify(fresh[key]) !== JSON.stringify(old[key])) {
-                (selected as any)[key] = fresh[key];
+            if (key !== "flags" && comparable(key, fresh) !== comparable(key, old) && comparable(key, model) === comparable(key, old)) {
+                (model as any)[key] = fresh[key];
             }
         }
 
         for (const flag of ["printed", "favorite"] as const) {
-            if (fresh.flags[flag] !== old.flags[flag]) {
-                selected.flags[flag] = fresh.flags[flag];
+            if (fresh.flags[flag] !== old.flags[flag] && model.flags[flag] === old.flags[flag]) {
+                model.flags[flag] = fresh.flags[flag];
             }
         }
-
-        selectedOnServer = fresh;
     }
 
-    function close() {
-        if (selected) {
-            // Keeps what was edited, for when the model is opened again
-            models = new Map(models).set(selected.id, $state.snapshot(selected) as Model);
-            selected = null;
+    function updateOpened(newModels: Map<number, Model>) {
+        for (const [id, entry] of opened) {
+            const fresh = newModels.get(id);
+
+            if (fresh) {
+                mergeFromServer(entry.model, entry.onServer, fresh);
+                entry.onServer = fresh;
+            }
+            else {
+                // Deleted, or no longer in the queue
+                opened.delete(id);
+
+                if (selected?.id === id) {
+                    selected = null;
+                }
+            }
         }
     }
 
     function open(modelId: number) {
-        if (selected?.id === modelId) {
-            return;
+        let entry = opened.get(modelId);
+        const fresh = models.get(modelId);
+
+        if (!entry && fresh) {
+            const model = $state(fresh);
+            entry = { model, onServer: fresh };
+            opened.set(modelId, entry);
         }
 
-        close();
-        selectedOnServer = models.get(modelId) ?? null;
-        selected = selectedOnServer;
+        selected = entry?.model ?? null;
+    }
+
+    function close() {
+        selected = null;
     }
 
     // Changes to one item run one after the other. Errors go to the global error handler
@@ -191,14 +210,24 @@
         return next;
     }
 
-    async function change(action: () => Promise<void>) {
+    // Runs a change and loads the list again. When both fail, the error of the change is the one shown
+    async function thenReload(action: () => Promise<void>, load: () => Promise<void>) {
         try {
             await action();
         }
-        finally {
+        catch (error) {
+            await load().catch(() => {});
+            throw error;
+        }
+
+        await load();
+    }
+
+    function change(action: () => Promise<void>) {
+        return thenReload(action, async () => {
             await reload();
             await updateSidebarState();
-        }
+        });
     }
 
     async function act(id: number, action: () => Promise<void>) {
@@ -231,7 +260,11 @@
         };
 
         if (draft.saved) {
-            forget();
+            // A save that is still running needs the text until the list has been loaded again
+            if (!pending.has(id)) {
+                forget();
+            }
+
             return;
         }
 
@@ -254,7 +287,8 @@
             unchanged = text === (item.notes ?? "");
         }
 
-        drafts.set(key, { text: draft.text, saved: true });
+        const sent = { text: draft.text, saved: true };
+        drafts.set(key, sent);
 
         if (unchanged && !pending.has(id)) {
             forget();
@@ -262,22 +296,51 @@
         }
 
         enqueue(id, async () => {
+            const save = async () => {
+                try {
+                    await queueApi!.updateQueueItem(id, update);
+                }
+                catch (error) {
+                    // Goes back to the saved value, unless more was typed since
+                    if (drafts.get(key) === sent) {
+                        drafts.delete(key);
+                    }
+
+                    throw error;
+                }
+            };
+
             try {
-                await queueApi!.updateQueueItem(id, update);
-            }
-            catch (error) {
-                drafts.delete(key);
-                throw error;
+                await thenReload(save, reload);
             }
             finally {
-                await reload();
                 forget();
             }
         });
     }
 
     function setStatus(item: QueueItem, status: QueueStatus) {
-        act(item.id, () => queueApi!.updateQueueItem(item.id, { status }));
+        act(item.id, async () => {
+            // Finishing marks the model as printed. A save from the panel must not undo that,
+            // also when it runs before the list has been loaded again
+            const model = status === "Done" ? opened.get(item.modelId)?.model : undefined;
+            const marked = model && !model.flags.printed;
+
+            if (marked) {
+                model.flags.printed = true;
+            }
+
+            try {
+                await queueApi!.updateQueueItem(item.id, { status });
+            }
+            catch (error) {
+                if (marked) {
+                    model.flags.printed = false;
+                }
+
+                throw error;
+            }
+        });
     }
 
     async function clearFinished() {
