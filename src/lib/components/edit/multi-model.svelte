@@ -44,6 +44,8 @@
     import Share2 from "@lucide/svelte/icons/share-2";
     import { configurationMeta } from "$lib/configuration.svelte";
     import ExportModelsButton from "../view/export-models-button.svelte";
+    import ListPlus from "@lucide/svelte/icons/list-plus";
+    import { addModelsToQueue, IQueueApi } from "$lib/api/shared/queue_api";
 
     interface Function {
         (): void;
@@ -71,6 +73,7 @@
     const localApi = getContainer().optional<ILocalApi>(ILocalApi);
     const downloadApi = getContainer().optional<IDownloadApi>(IDownloadApi);
     const shareApi = getContainer().optional<IShareApi>(IShareApi);
+    const queueApi = getContainer().optional<IQueueApi>(IQueueApi);
 
     async function setLabelOnAllModels(label: LabelMeta) {
         const affected_models = models;
@@ -269,6 +272,11 @@
         <CardHeader class="flex flex-row gap-2 space-y-0 h-15">
             <CardTitle class="my-auto h-fit">{countWriter("model", models)}</CardTitle>
             <div class="grow"></div>
+            {#if queueApi && sidebarState.queueCount !== null && !configurationMeta.applicationReadOnly}
+                <Button class="h-full widthhack" variant="ghost" title="Add to print queue" aria-label="Add to print queue" onclick={() => addModelsToQueue(models, queueApi)}>
+                    <ListPlus />
+                </Button>
+            {/if}
             {#if shareApi}
                 <Button class="h-full widthhack" variant="ghost" onclick={() => createShare(models, shareApi)}>
                     <Share2 />

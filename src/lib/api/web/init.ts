@@ -36,6 +36,8 @@ import { WebShareApi } from "./share";
 import { IShareApi } from "../shared/share_api";
 import { WebMcpApi } from "./mcp";
 import { IMcpApi } from "../shared/mcp_api";
+import { WebQueueApi } from "./queue";
+import { IQueueApi } from "../shared/queue_api";
 
 export async function initWebApi() : Promise<void> {
     resetContainer();
@@ -101,6 +103,7 @@ export async function initWebApi() : Promise<void> {
     container.addSingleton(IThreemfApi, threemf);
     container.addSingleton(IUserManageSelfApi, userAdmin);
     container.addSingleton(IShareApi, shareApi);
+    container.addSingleton(IQueueApi, new WebQueueApi(request));
 
     if (currentUser.permissions.admin) {
         container.addSingleton(IAdminUserApi, userAdmin);

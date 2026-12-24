@@ -5,6 +5,7 @@ import { configuration } from "$lib/configuration.svelte";
 import { IGroupApi } from "./group_api";
 import { ILabelApi, type Label } from "./label_api";
 import { IModelApi } from "./model_api";
+import { IQueueApi } from "./queue_api";
 import { IResourceApi } from "./resource_api";
 import { IShareApi, type Share } from "./share_api";
 import { ISlicerApi, type SlicerEntry } from "./slicer_api";
@@ -18,6 +19,8 @@ export interface SidebarState {
     labels: Label[];
     availableSlicers : SlicerEntry[];
     shareCount: number;
+    // Null when there is no print queue, which hides everything that belongs to it
+    queueCount: number|null;
 }
 
 export function defaultSidebarState() : SidebarState {
@@ -30,7 +33,25 @@ export function defaultSidebarState() : SidebarState {
         labels: [],
         availableSlicers : [],
         shareCount: 0,
+        queueCount: null,
     };
+}
+
+// Never fails, so that a server without the print queue doesn't stop the other counts from loading
+export async function getQueueCount() : Promise<number|null> {
+    const queueApi = getContainer().optional<IQueueApi>(IQueueApi);
+
+    if (!queueApi) {
+        return null;
+    }
+
+    try {
+        const counts = await queueApi.getQueueCounts();
+        return counts.waiting + counts.printing;
+    }
+    catch {
+        return null;
+    }
 }
 
 export const ISidebarStateApi = Symbol("ISidebarStateApi");
@@ -58,6 +79,7 @@ export class DefaultSidebarStateApi implements ISidebarStateApi {
             labelApi.getLabels(true),
             slicerApi ? slicerApi.availableSlicers() : Promise.resolve([] as SlicerEntry[]),
             shareApi ? shareApi.getShares() : Promise.resolve([] as Share[]),
+            getQueueCount(),
         ]);
 
         return {
@@ -69,6 +91,7 @@ export class DefaultSidebarStateApi implements ISidebarStateApi {
             labels: results[5],
             availableSlicers: results[6],
             shareCount: results[7].length,
+            queueCount: results[8],
         };
     }
 }

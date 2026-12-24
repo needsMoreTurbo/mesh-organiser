@@ -52,6 +52,8 @@
     import Share2 from "@lucide/svelte/icons/share-2";
     import OpenInSlicerButton from "../view/open-in-slicer-button.svelte";
     import Pin from "@lucide/svelte/icons/pin";
+    import ListPlus from "@lucide/svelte/icons/list-plus";
+    import { addModelsToQueue, IQueueApi } from "$lib/api/shared/queue_api";
     
     interface Function {
         (): void;
@@ -74,6 +76,7 @@
     const downloadApi = getContainer().optional<IDownloadApi>(IDownloadApi);
     const threemfApi = getContainer().optional<IThreemfApi>(IThreemfApi);
     const shareApi = getContainer().optional<IShareApi>(IShareApi);
+    const queueApi = getContainer().optional<IQueueApi>(IQueueApi);
 
     let nozzle_diameter = $state<number | null>(null);
     let layer_height = $state<number | null>(null);
@@ -222,6 +225,11 @@
                 </Toggle>               
 
                 {#if !configurationMeta.applicationReadOnly}
+                    {#if queueApi && sidebarState.queueCount !== null}
+                        <Button class="h-full widthhack" variant="ghost" title="Add to print queue" aria-label="Add to print queue" onclick={() => addModelsToQueue([model], queueApi)}>
+                            <ListPlus />
+                        </Button>
+                    {/if}
                     {#if shareApi}
                         <Button class="h-full widthhack" onclick={() => createShare([model], shareApi)} variant="ghost"> 
                             <Share2 />

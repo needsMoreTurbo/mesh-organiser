@@ -155,6 +155,11 @@
             refreshSidebar();
         }
 
+        // The print queue reloads its own list
+        if (page.url.pathname === "/queue") {
+            return;
+        }
+
         // Stays until the page is loaded again, because editing old data would undo what the assistant did.
         // Showing it again under the same id would close it: the toast library can't update one without a time limit
         libraryToast ??= toast.info("Library updated by an AI assistant", {

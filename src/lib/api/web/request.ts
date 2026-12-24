@@ -5,6 +5,24 @@ interface Fetch {
     (input: RequestInfo | URL, init?: RequestInit): Promise<Response>;
 }
 
+// The server's error fields are kept, so that the global error handler can show them
+async function responseError(endpoint : string, response : Response) : Promise<Error> {
+    let obj : any = null;
+    try {
+        obj = await response.json();
+        console.log(obj);
+    }
+    catch {}
+
+    if (obj?.error_message) {
+        const { error_type, error_message, error_inner_message } = obj;
+        const message = error_inner_message ? `${error_message}: ${error_inner_message}` : error_message;
+        return Object.assign(new Error(message), { error_type, error_message, error_inner_message });
+    }
+
+    return new Error(`Request to ${endpoint} failed with status ${response.status}: ${response.statusText}`);
+}
+
 export class ServerRequestApi implements IServerRequestApi {
     public baseUrl : string;
     private fetch : Fetch;
@@ -36,19 +54,7 @@ export class ServerRequestApi implements IServerRequestApi {
         const response = await this.fetch(url, options);
 
         if (!response.ok) {
-            let obj = null;
-            try {
-                obj = await response.json();
-                console.log(obj);
-            }
-            catch {}
-
-            if (obj) {
-                throw new Error(obj);
-            }
-            else {
-                throw new Error(`Request to ${endpoint} failed with status ${response.status}: ${response.statusText}`);
-            }
+            throw await responseError(endpoint, response);
         }
 
         if (response.body == null || response.status === 204) {
@@ -74,19 +80,7 @@ export class ServerRequestApi implements IServerRequestApi {
         const response = await this.fetch(url, options);
 
         if (!response.ok) {
-            let obj = null;
-            try {
-                obj = await response.json();
-                console.log(obj);
-            }
-            catch {}
-
-            if (obj) {
-                throw new Error(obj);
-            }
-            else {
-                throw new Error(`Request to ${endpoint} failed with status ${response.status}: ${response.statusText}`);
-            }
+            throw await responseError(endpoint, response);
         }
 
         const arrayBuffer = await response.arrayBuffer();
@@ -111,19 +105,7 @@ export class ServerRequestApi implements IServerRequestApi {
         });
 
         if (!response.ok) {
-            let obj = null;
-            try {
-                obj = await response.json();
-                console.log(obj);
-            }
-            catch {}
-
-            if (obj) {
-                throw new Error(obj);
-            }
-            else {
-                throw new Error(`Request to ${endpoint} failed with status ${response.status}: ${response.statusText}`);
-            }
+            throw await responseError(endpoint, response);
         }
 
         if (response.body == null || response.status === 204) {

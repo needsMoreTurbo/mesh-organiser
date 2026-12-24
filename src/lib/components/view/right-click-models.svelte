@@ -15,11 +15,16 @@
     import { extractThreemfModels, IThreemfApi } from "$lib/api/shared/threemf_api";
     import { IGroupApi } from "$lib/api/shared/group_api";
     import PackageOpen from "@lucide/svelte/icons/package-open";
+    import ListPlus from "@lucide/svelte/icons/list-plus";
+    import { addModelsToQueue, IQueueApi } from "$lib/api/shared/queue_api";
+    import { sidebarState } from "$lib/sidebar_data.svelte";
+    import { configurationMeta } from "$lib/configuration.svelte";
 
     const props: { children : any, models: Model[], class? : ClassValue } = $props();
     const shareApi = getContainer().optional<IShareApi>(IShareApi);
     const threemfApi = getContainer().optional<IThreemfApi>(IThreemfApi);
     const groupApi = getContainer().optional<IGroupApi>(IGroupApi);
+    const queueApi = getContainer().optional<IQueueApi>(IQueueApi);
     const group = $derived.by(() => {
         if (props.models.length <= 0)
         {
@@ -75,6 +80,9 @@
         {#if props.models.length > 0}
             <ContextMenu.Item inset onclick={onOpenInSlicer}><Slice class="size-5 mr-2" /> Open in slicer</ContextMenu.Item>
             <ContextMenu.Item inset onclick={onOpenInFolder}><FolderOpen class="size-5 mr-2" /> Open in folder</ContextMenu.Item>
+        {/if}
+        {#if queueApi && sidebarState.queueCount !== null && !configurationMeta.applicationReadOnly && props.models.length > 0}
+            <ContextMenu.Item inset onclick={async () => addModelsToQueue(props.models, queueApi)}><ListPlus class="size-5 mr-2" /> Add to print queue</ContextMenu.Item>
         {/if}
         {#if group}
             <ContextMenu.Item inset onclick={onOpenGroup}><GroupIcon class="size-5 mr-2" /> <span class="truncate flex-1">Open group '{group.name}'</span></ContextMenu.Item>

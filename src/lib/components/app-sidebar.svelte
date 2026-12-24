@@ -6,6 +6,7 @@
     import CircleHelp from "@lucide/svelte/icons/circle-help";
     import FolderInput from "@lucide/svelte/icons/folder-input";
     import History from "@lucide/svelte/icons/history";
+    import ListOrdered from "@lucide/svelte/icons/list-ordered";
 
     import NotebookText from "@lucide/svelte/icons/notebook-text";
     import Plus from "@lucide/svelte/icons/plus";
@@ -106,6 +107,15 @@
             });
         }
     
+        if (sidebarState.queueCount !== null) {
+            base.splice(base.findIndex((entry) => entry.url === "/printed"), 0, {
+                title: "Print Queue",
+                icon: ListOrdered,
+                url: "/queue",
+                count: sidebarState.queueCount,
+            });
+        }
+
         if (shareApi) {
             base.push(        {
                 title: "Shares",

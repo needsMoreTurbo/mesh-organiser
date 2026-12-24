@@ -30,6 +30,8 @@ import { TauriWebImportApi } from "./tauri_import";
 import { IShareApi } from "../shared/share_api";
 import { WebMcpApi } from "../web/mcp";
 import { IMcpApi } from "../shared/mcp_api";
+import { WebQueueApi } from "../web/queue";
+import { IQueueApi } from "../shared/queue_api";
 
 export async function initTauriOnlineAccountApi(user : User, hostUrl : string, appDataDir : string) : Promise<void> {
     const container = getContainer();
@@ -65,6 +67,7 @@ export async function initTauriOnlineAccountApi(user : User, hostUrl : string, a
     container.addSingleton(ISlicerApi, slicerApi);
     container.addSingleton(ITauriImportApi, tauriImportApi);
     container.addSingleton(IShareApi, shareApi);
+    container.addSingleton(IQueueApi, new WebQueueApi(requestApi));
 
     // The server's local administrator account doesn't get AI access
     if (user.id !== 1) {

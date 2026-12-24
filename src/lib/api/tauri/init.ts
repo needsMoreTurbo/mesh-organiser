@@ -54,6 +54,8 @@ import { TauriProxyShareApi } from "../tauri-online/local-proxy-share";
 import { IShareApi } from "../shared/share_api";
 import { TauriSidebarStateApi } from "./sidebar_state";
 import { McpApi } from "./mcp";
+import { QueueApi } from "./queue";
+import { IQueueApi } from "../shared/queue_api";
 import { IMcpApi } from "../shared/mcp_api";
 
 interface InitialState
@@ -193,6 +195,7 @@ export async function initTauriLocalApis() : Promise<void> {
     container.addSingleton(IThreemfApi, threemfApi);
     container.addSingleton(IThumbnailApi, thumbnailApi);
     container.addSingleton(IMcpApi, new McpApi());
+    container.addSingleton(IQueueApi, new QueueApi());
 
     await tauriImport.initImportListeners();
 }
