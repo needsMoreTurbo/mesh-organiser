@@ -7,6 +7,7 @@ mod user;
 mod blob;
 mod share;
 mod mcp_token;
+mod print_queue;
 
 pub use model::*;
 pub use model_group::*;
@@ -17,3 +18,4 @@ pub use user::*;
 pub use blob::*;
 pub use share::*;
 pub use mcp_token::*;
+pub use print_queue::*;
