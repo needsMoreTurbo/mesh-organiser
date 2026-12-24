@@ -1,4 +1,4 @@
-import { FileType, type Blob } from "./blob_api";
+import { FileType, isOneOfFileTypes, type Blob } from "./blob_api";
 import type { GroupMeta } from "./group_api";
 import type { LabelMeta } from "./label_api";
 
@@ -174,7 +174,7 @@ export class PredefinedModelStreamManager implements IModelStreamManager {
 
         filter = (this.fileTypes.length <= 0 || this.fileTypes.length === filetypeKeys.length) ? filter :
             filter.filter(model => 
-                model.blob.filetype in filetypeKeys
+                isOneOfFileTypes(model.blob, this.fileTypes)
             );
 
         let sort = filter.sort((a, b) => {

@@ -1,4 +1,4 @@
-import { FileType } from "./blob_api";
+import { FileType, isOneOfFileTypes } from "./blob_api";
 import type { LabelMeta } from "./label_api";
 import { stringArrayToModelFlags, type Model, type ModelFlags } from "./model_api";
 import type { ResourceMeta } from "./resource_api";
@@ -158,7 +158,7 @@ export class PredefinedGroupStreamManager implements IGroupStreamManager {
         filter = (this.fileTypes.length <= 0 || this.fileTypes.length === filetypeKeys.length) ? filter :
             filter.filter(group => 
                 group.models.some(model => 
-                    model.blob.filetype in filetypeKeys
+                    isOneOfFileTypes(model.blob, this.fileTypes)
                 )
             );
 

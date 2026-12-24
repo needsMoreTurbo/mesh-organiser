@@ -15,6 +15,12 @@ export interface Blob {
     added: Date;
 }
 
+// Files can be stored with or without compression, for example as stl.zip or stl
+export function isOneOfFileTypes(blob: Blob, fileTypes: FileType[]) : boolean {
+    const withoutZip = (fileType: string) => fileType.toLowerCase().replace(/\.zip$/, "");
+    return fileTypes.some(fileType => withoutZip(fileType) === withoutZip(blob.filetype));
+}
+
 export function fileTypeToPlainFileExtension(fileType: FileType) : string {
     switch (fileType) {
         case FileType.STL:
