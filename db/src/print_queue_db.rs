@@ -115,9 +115,10 @@ async fn get_waiting_ids(conn: &mut SqliteConnection, user: &User) -> Result<Vec
 
 /// Numbers the items 1, 2, 3 and so on, in the order given
 async fn set_positions(conn: &mut SqliteConnection, user: &User, ids: &[i64]) -> Result<(), DbError> {
+    // The plus keeps SQLite from using the user's index, so that it looks up each item by its id instead
     sqlx::query(
         "UPDATE print_queue SET queue_position = new_order.key + 1 FROM json_each(?) AS new_order
-         WHERE queue_id = new_order.value AND queue_user_id = ? AND queue_position <> new_order.key + 1",
+         WHERE queue_id = new_order.value AND +queue_user_id = ? AND queue_position <> new_order.key + 1",
     )
     .bind(format!("[{}]", join(ids, ",")))
     .bind(user.id)

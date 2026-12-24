@@ -216,31 +216,49 @@ async fn moves_at_the_same_time_leave_no_ties()
 {
     let (_dir, db, alice, _bob) = setup().await;
     let model = add_model(&db, &alice, "a").await;
-    let q = queue(&db, &alice, model, 20).await;
+    let q = queue(&db, &alice, model, 28).await;
+    let (moved, finished, removed) = (&q[..20], &q[20..24], &q[24..]);
 
-    let tasks = (0..20).map(|i| {
-        let (db, alice, id, target) = (db.clone(), alice.clone(), q[i], q[(i + 7) % 20]);
+    // Of every 8 tasks, 5 move an item and the others add, finish and remove one
+    let tasks = (0..32).map(|i| {
+        let (db, alice, round) = (db.clone(), alice.clone(), i / 8);
+        let index = round * 5 + i % 8;
+        let (id, target) = (moved[index % 20], moved[(index + 7) % 20]);
+        let (to_finish, to_remove) = (finished[round], removed[round]);
 
         tokio::spawn(async move {
-            let place = match i % 3
+            match i % 8
             {
-                0 => QueuePlace::Front,
-                1 => QueuePlace::Back,
-                _ => QueuePlace::Before(target),
-            };
+                0 | 3 => print_queue_db::move_queue_item(&db, &alice, id, QueuePlace::Front).await?,
+                1 => print_queue_db::move_queue_item(&db, &alice, id, QueuePlace::Back).await?,
+                2 | 4 => print_queue_db::move_queue_item(&db, &alice, id, QueuePlace::Before(target)).await?,
+                5 => return Ok(ids(&print_queue_db::add_to_queue(&db, &alice, &[new_item(model)], QueuePlace::Before(target)).await?)),
+                6 => drop(print_queue_db::update_queue_item(&db, &alice, to_finish, to_status(QueueStatus::Done)).await?),
+                _ => print_queue_db::remove_from_queue(&db, &alice, &[to_remove]).await?,
+            }
 
-            print_queue_db::move_queue_item(&db, &alice, id, place).await
+            Ok::<_, QueueError>(Vec::new())
         })
     }).collect::<Vec<_>>();
 
+    let mut expected = moved.to_vec();
+
     for task in tasks
     {
-        task.await.unwrap().unwrap();
+        expected.extend(task.await.unwrap().unwrap());
     }
 
     let mut waiting = waiting_ids(&db, &alice).await;
     waiting.sort();
-    assert_eq!(waiting, q);
+    expected.sort();
+    assert_eq!(expected.len(), 24);
+    assert_eq!(waiting, expected);
+
+    let mut all = queue_ids(&db, &alice).await;
+    all.sort();
+    expected.extend(finished);
+    expected.sort();
+    assert_eq!(all, expected);
 }
 
 #[tokio::test]
@@ -423,7 +441,9 @@ async fn limits_are_enforced()
     let last = queue(&db, &alice, model, 1).await[0];
     let before = snapshot(&db).await;
     invalid_text(print_queue_db::add_to_queue(&db, &alice, &[new_item(model)], QueuePlace::Back).await);
-    invalid_text(print_queue_db::update_queue_item(&db, &alice, done, to_status(QueueStatus::Waiting)).await);
+    // The refused status also undoes the quantity and notes sent with it
+    let update = QueueItemUpdate { quantity: Some(7), notes: Some(Some("again".into())), status: Some(QueueStatus::Waiting) };
+    invalid_text(print_queue_db::update_queue_item(&db, &alice, done, update).await);
     invalid_text(print_queue_db::update_queue_item(&db, &alice, done, to_status(QueueStatus::Printing)).await);
     assert_eq!(snapshot(&db).await, before);
 
