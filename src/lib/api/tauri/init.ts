@@ -130,7 +130,8 @@ export async function initTauriLocalApis() : Promise<void> {
     container.addSingleton(ISettingsApi, settings);
     container.addSingleton(IHostApi, hostApi);
 
-    checkForUpdates();
+    // Disabled while this fork publishes no releases: the check would always fail.
+    // checkForUpdates();
 
     panicState.inPanic = false;
     if (currentUser.syncToken && currentUser.syncUrl)
