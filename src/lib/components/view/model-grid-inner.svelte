@@ -10,6 +10,8 @@
     import type { Model } from "$lib/api/shared/model_api";
     import type { SizeOptionModels } from "$lib/api/shared/settings_api";
     import { configuration } from "$lib/configuration.svelte";
+    import { getArrowTarget, scrollToArrowItem } from "$lib/arrow_navigation";
+    import { IsMobile } from "$lib/hooks/is-mobile.svelte";
 
     interface Function {
         (): void;
@@ -20,16 +22,20 @@
         itemSize,
         availableModels,
         clazz = undefined,
-        endOfListReached = undefined
+        endOfListReached = undefined,
+        arrowsOnlyWhenFocused = false
     } : { 
         value: Model[], 
         itemSize: SizeOptionModels,
         availableModels: Model[],
         clazz?: ClassValue,
-        endOfListReached?: Function
+        endOfListReached?: Function,
+        // For when another list on the page has the arrow keys by default
+        arrowsOnlyWhenFocused?: boolean
     } = $props();
 
     let scrollContainer : HTMLElement;
+    const isMobile = new IsMobile();
 
     const interval = setInterval(handleScroll, 1000);
     const selectedSet = $derived(new Set(value.map(x => x.id)));
@@ -124,6 +130,19 @@
         }
     }
     
+    function onKeyDown(event : KeyboardEvent)
+    {
+        const last = value[value.length - 1];
+        const current = last ? availableModels.findIndex(x => x.id === last.id) : -1;
+        const target = isMobile.current ? null : getArrowTarget(event, scrollContainer, current, itemSize.includes("List"), arrowsOnlyWhenFocused);
+
+        if (target !== null)
+        {
+            value = [availableModels[target]];
+            scrollToArrowItem(scrollContainer, target);
+        }
+    }
+
     function onRightClick(model : Model, event : any)
     {
         if (value.some(m => m.id === model.id))
@@ -153,13 +172,16 @@
     const sizeClasses = $derived(sizes[itemSize]);
 </script>
 
-<div class="overflow-y-scroll {clazz}" bind:this={scrollContainer} onscroll={handleScroll}>
+<svelte:window onkeydown={onKeyDown} />
+
+<!-- svelte-ignore a11y_no_noninteractive_tabindex -->
+<div class="overflow-y-scroll outline-none {clazz}" tabindex="0" bind:this={scrollContainer} onscroll={handleScroll}>
     <DragSelectedModels models={value} class="select-none">
         <RightClickModels models={value} class={`flex flex-row justify-center content-start gap-2 flex-wrap outline-0 ${configuration.show_multiselect_checkboxes && itemSize.includes("Grid") ? "pt-[5px]" : ""}`}>
             {#if itemSize.includes("List")}
                 {#each availableModels as model (model.id)}
                     {@const isSelected = selectedSet.has(model.id)}
-                    <div class="w-full grid grid-cols-[auto,1fr] gap-2 items-center">
+                    <div data-arrow-item class="w-full grid grid-cols-[auto,1fr] gap-2 items-center">
                         {@render ModelCheckbox(model, "", isSelected)}
                         <div oncontextmenu={(e) => onRightClick(model, e)} onclick={(e) => onClick(model, e)} onmousedown={(e) => earlyOnClick(model, e, isSelected)} class="min-w-0">
                             <ModelTinyList {model} class="{sizeClasses} pointer-events-none select-none {isSelected ? "border-primary" : "" }" />
@@ -169,7 +191,7 @@
             {:else}
                 {#each availableModels as model (model.id)}
                     {@const isSelected = selectedSet.has(model.id)}
-                    <div class="relative group">
+                    <div data-arrow-item class="relative group">
                         <div oncontextmenu={(e) => onRightClick(model, e)} onclick={(e) => onClick(model, e)} onmousedown={(e) => earlyOnClick(model, e, isSelected)}>
                             <ModelTiny {model} class="{sizeClasses} pointer-events-none select-none {isSelected ? "border-primary" : "" }" />
                         </div>

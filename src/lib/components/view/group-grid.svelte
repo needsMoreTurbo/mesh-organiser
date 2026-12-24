@@ -1,4 +1,6 @@
 <script lang="ts">
+    import { goto } from "$app/navigation";
+    import { getArrowTarget, scrollToArrowItem } from "$lib/arrow_navigation";
     import { createGroupMetaInstance, type Group, type GroupMeta, type IGroupStreamManager } from "$lib/api/shared/group_api";
     import type { Model } from "$lib/api/shared/model_api";
     import { convertOrderOptionGroupsToEnum, type OrderOptionGroups } from "$lib/api/shared/settings_api";
@@ -180,13 +182,55 @@
         }
     }
 
+    // The first click can scroll the list, so the second one may land on another group. The first one counts
+    let firstClicked : Group|null = null;
+
+    function resetFirstClicked(event : MouseEvent)
+    {
+        if (event.detail <= 1)
+        {
+            firstClicked = null;
+        }
+    }
+
     function earlyOnClick(group : Group, event : MouseEvent, isSelected : boolean)
     {
+        if (event.detail <= 1)
+        {
+            firstClicked = group;
+        }
+
         preventOnClick = false;
         if (!isSelected)
         {
             onClick(group, event);
             preventOnClick = true;
+        }
+    }
+
+    // Does the same as the "View models" button
+    function onDoubleClick(event : MouseEvent)
+    {
+        const group = firstClicked;
+
+        if (!group || event.shiftKey || event.ctrlKey || event.metaKey || group.meta.id < 0 || group.models.length < 2)
+        {
+            return;
+        }
+
+        goto(`/group/${group.meta.id}`);
+    }
+
+    function onKeyDown(event : KeyboardEvent)
+    {
+        const last = selected[selected.length - 1];
+        const current = last ? loadedGroups.findIndex(x => x.meta.id === last.meta.id) : -1;
+        const target = isMobile.current ? null : getArrowTarget(event, scrollContainer, current, configuration.size_option_groups.includes("List"));
+
+        if (target !== null)
+        {
+            selected = [loadedGroups[target]];
+            scrollToArrowItem(scrollContainer, target);
         }
     }
 
@@ -302,6 +346,8 @@
     });
 </script>
 
+<svelte:window onkeydown={onKeyDown} />
+
 <div class="flex flex-row h-full">
     {#if showLeftSide}
     <div class="flex flex-col gap-1 flex-1" style="min-width: 0;">
@@ -322,7 +368,7 @@
                 {@render GroupGrid()}
                 <div class="border-l border-dashed" />
                 {#if selected.length >= 1}
-                    <ModelGridInner bind:value={splitViewSelectedModels} itemSize={configuration.size_option_groups} availableModels={selected.map(x => x.models).flat()} />
+                    <ModelGridInner arrowsOnlyWhenFocused={true} bind:value={splitViewSelectedModels} itemSize={configuration.size_option_groups} availableModels={selected.map(x => x.models).flat()} />
                 {:else}
                     <div class="flex flex-col justify-center items-center h-full rounded-md border border-dashed">
                         <span class="text-xl">No models in group to display</span>
@@ -334,7 +380,7 @@
                 {@render GroupGrid()}
                 <div class="border-t border-dashed" />
                 {#if selected.length >= 1}
-                    <ModelGridInner bind:value={splitViewSelectedModels} itemSize={configuration.size_option_groups} availableModels={selected.map(x => x.models).flat()} clazz="h-full" />
+                    <ModelGridInner arrowsOnlyWhenFocused={true} bind:value={splitViewSelectedModels} itemSize={configuration.size_option_groups} availableModels={selected.map(x => x.models).flat()} clazz="h-full" />
                 {:else}
                     <div class="flex flex-col justify-center items-center h-full rounded-md border border-dashed">
                         <span class="text-xl">No models in group to display</span>
@@ -386,13 +432,14 @@
 </div>
 
 {#snippet GroupGrid()}
-    <div class="overflow-y-scroll h-full" bind:this={scrollContainer} onscroll={handleScroll}>
+    <!-- svelte-ignore a11y_no_noninteractive_tabindex, a11y_no_static_element_interactions -->
+    <div class="overflow-y-scroll h-full outline-none" tabindex="0" bind:this={scrollContainer} onscroll={handleScroll} onmousedowncapture={resetFirstClicked} ondblclick={onDoubleClick}>
         <DragSelectedModels models={selected.map(x => x.models).flat()} class="select-none">
             <RightClickModels models={selected.map(x => x.models).flat()} class={`flex flex-row justify-center content-start gap-2 flex-wrap outline-0 ${configuration.show_multiselect_checkboxes && configuration.size_option_groups.includes("Grid") ? "pt-[5px]" : ""}`}>
                 {#if configuration.size_option_groups.includes("List")}
                     {#each loadedGroups as group (group.meta.id)}
                         {@const isSelected = selectedSet.has(group.meta.id)}
-                        <div class="w-full grid grid-cols-[auto,1fr] gap-2 items-center">
+                        <div data-arrow-item class="w-full grid grid-cols-[auto,1fr] gap-2 items-center">
                             {@render GroupCheckbox(group, "", isSelected)}
                             <div oncontextmenu={(e) => onRightClick(group, e)} onclick={(e) => onClick(group, e)} onmousedown={(e) => earlyOnClick(group, e, isSelected)} class="min-w-0">
                                 <GroupTinyList group={group} class="{size} pointer-events-none select-none {isSelected ? "border-primary" : "" }" />
@@ -402,7 +449,7 @@
                 {:else}
                     {#each loadedGroups as group (group.meta.id)}
                         {@const isSelected = selectedSet.has(group.meta.id)}
-                        <div class="relative group">
+                        <div data-arrow-item class="relative group">
                             <div oncontextmenu={(e) => onRightClick(group, e)} onclick={(e) => onClick(group, e)} onmousedown={(e) => earlyOnClick(group, e, isSelected)}>
                                 <GroupTiny group={group} class="{size} pointer-events-none select-none {isSelected ? "border-primary" : "" }" />
                             </div>
