@@ -26,7 +26,7 @@ use tower_sessions_sqlx_store::SqliteStore;
 
 use crate::{
     controller::{
-        auth_controller, blob_controller, group_controller, label_controller, mcp_controller, model_controller, page_controller, resource_controller, share_controller, threemf_controller, user_controller
+        auth_controller, blob_controller, group_controller, label_controller, mcp_controller, model_controller, page_controller, queue_controller, resource_controller, share_controller, threemf_controller, user_controller
     },
     mcp_host::{McpSettings, WebMcpHost},
     user::{AuthSession, Backend},
@@ -229,6 +229,7 @@ impl App {
             .merge(group_controller::router())
             .merge(label_controller::router())
             .merge(resource_controller::router())
+            .merge(queue_controller::router())
             .merge(user_controller::router())
             .merge(threemf_controller::router())
             .merge(page_controller::router())

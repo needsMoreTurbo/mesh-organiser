@@ -18,6 +18,7 @@ pub fn router() -> Router<WebAppState> {
         .route_service("/login", index.clone())
         .route_service("/model", index.clone())
         .route_service("/printed", index.clone())
+        .route_service("/queue", index.clone())
         .route_service("/resource", index.clone())
         .route_service("/group/", sub_index.clone())
         .route_service("/label/", sub_index.clone())

@@ -1,4 +1,5 @@
 use async_zip::error::ZipError;
+use db::print_queue_db::QueueError;
 use serde::{Serialize, Serializer, ser::SerializeStruct};
 use thiserror::Error;
 
@@ -20,6 +21,22 @@ pub enum ApplicationError {
     WebRequestError(#[from] tauri_plugin_http::reqwest::Error),
     #[error("Zip operation error")]
     AsyncZipOperationError(#[from] ZipError),
+    #[error("Not found")]
+    NotFound(String),
+    #[error("Invalid request")]
+    InvalidRequest(String),
+}
+
+impl From<QueueError> for ApplicationError {
+    fn from(value: QueueError) -> Self {
+        match value {
+            QueueError::NotFound => {
+                ApplicationError::NotFound("Queue item or model not found".to_string())
+            }
+            QueueError::Invalid(text) => ApplicationError::InvalidRequest(text),
+            QueueError::Database(e) => ApplicationError::DatabaseError(e),
+        }
+    }
 }
 
 impl Serialize for ApplicationError {
@@ -67,6 +84,16 @@ impl Serialize for ApplicationError {
                 state.serialize_field("error_type", "AsyncZipOperationError")?;
                 state.serialize_field("error_message", &self.to_string())?;
                 state.serialize_field("error_inner_message", &inner.to_string())?;
+            }
+            ApplicationError::NotFound(text) => {
+                state.serialize_field("error_type", "NotFound")?;
+                state.serialize_field("error_message", &self.to_string())?;
+                state.serialize_field("error_inner_message", text)?;
+            }
+            ApplicationError::InvalidRequest(text) => {
+                state.serialize_field("error_type", "InvalidRequest")?;
+                state.serialize_field("error_message", &self.to_string())?;
+                state.serialize_field("error_inner_message", text)?;
             }
             _ => {}
         }

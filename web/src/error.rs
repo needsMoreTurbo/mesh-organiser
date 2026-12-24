@@ -1,4 +1,5 @@
-use axum::{Json, extract::multipart::MultipartError, response::IntoResponse};
+use axum::{Json, extract::multipart::MultipartError, http::StatusCode, response::IntoResponse};
+use db::print_queue_db::QueueError;
 use serde::{Serialize, Serializer, ser::SerializeStruct};
 use thiserror::Error;
 use tokio::task;
@@ -19,6 +20,22 @@ pub enum ApplicationError {
     TaskJoinError(#[from] task::JoinError),
     #[error("Upload error")]
     MultipartError(#[from] MultipartError),
+    #[error("Not found")]
+    NotFound(String),
+    #[error("Invalid request")]
+    InvalidRequest(String),
+}
+
+impl From<QueueError> for ApplicationError {
+    fn from(value: QueueError) -> Self {
+        match value {
+            QueueError::NotFound => {
+                ApplicationError::NotFound("Queue item or model not found".to_string())
+            }
+            QueueError::Invalid(text) => ApplicationError::InvalidRequest(text),
+            QueueError::Database(e) => ApplicationError::DatabaseError(e),
+        }
+    }
 }
 
 impl Serialize for ApplicationError {
@@ -62,6 +79,16 @@ impl Serialize for ApplicationError {
                 state.serialize_field("error_message", &self.to_string())?;
                 state.serialize_field("error_inner_message", &inner.to_string())?;
             }
+            ApplicationError::NotFound(text) => {
+                state.serialize_field("error_type", "NotFound")?;
+                state.serialize_field("error_message", &self.to_string())?;
+                state.serialize_field("error_inner_message", text)?;
+            }
+            ApplicationError::InvalidRequest(text) => {
+                state.serialize_field("error_type", "InvalidRequest")?;
+                state.serialize_field("error_message", &self.to_string())?;
+                state.serialize_field("error_inner_message", text)?;
+            }
             _ => {}
         }
         state.end()
@@ -72,6 +99,13 @@ impl IntoResponse for ApplicationError {
     fn into_response(self) -> axum::response::Response {
         let json = serde_json::to_string(&self).unwrap_or("Failed to serialize error".to_string());
         println!("[Error] {}", json);
-        (axum::http::StatusCode::INTERNAL_SERVER_ERROR, Json(self)).into_response()
+
+        let status = match self {
+            ApplicationError::NotFound(_) => StatusCode::NOT_FOUND,
+            ApplicationError::InvalidRequest(_) => StatusCode::BAD_REQUEST,
+            _ => StatusCode::INTERNAL_SERVER_ERROR,
+        };
+
+        (status, Json(self)).into_response()
     }
 }
