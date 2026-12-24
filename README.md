@@ -59,6 +59,7 @@ Note: To open 'Open in ...' links from these websites, you need to enable them i
 - Deduplicates imported models using a hash
     - Importing the same model twice will not duplicate it; it'll be registered as the same model
 - Syncing between the desktop and [server/web](./web/README.md) version
+- Print queue: an ordered list of what to print next, with quantities and notes (see [Print queue](#print-queue))
 
 ## AI access (MCP)
 
@@ -75,8 +76,8 @@ Access levels:
 
 Level|What the assistant can do
 ---|---
-Read only|Search, view and list models, groups and labels, and view thumbnails
-Read + edit (default)|Also change model details, labels and groups, and import models
+Read only|Search, view and list models, groups, labels and the print queue, and view thumbnails
+Read + edit (default)|Also change model details, labels and groups, import models, and change the print queue
 Read, edit + delete|Also delete models and labels, and ungroup models
 
 Tokens:
@@ -93,8 +94,18 @@ Example prompts:
 - `Group the models that have no group by subject`
 - `Import the STL files in ~/Downloads/benchy and put them in a group called Boats`
 - `Write a short description for each model that has none, based on its thumbnail`
+- `Queue three of the cable clips and put them first`
+- `The benchy is done, start the next one`
 
 After an assistant changes the library, press **Refresh** on the notice the app shows before you edit the same model. Otherwise your edit saves the old version and overwrites the assistant's changes.
+
+### Print queue
+
+The print queue is one list for all your printers. Add models from the app, or let an assistant add, reorder, change and remove items. Finishing an item marks its model as printed.
+
+Limits:
+- On a server with several accounts, each account has its own queue, because each has its own library.
+- Sync does not copy the queue. If the desktop app keeps an offline copy of a server library, that copy has a separate queue.
 
 ## Credits
 
