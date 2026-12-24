@@ -301,9 +301,17 @@
                     await queueApi!.updateQueueItem(id, update);
                 }
                 catch (error) {
-                    // Goes back to the saved value, unless more was typed since
                     if (drafts.get(key) === sent) {
-                        drafts.delete(key);
+                        const type = (error as { error_type?: string }|null)?.error_type;
+
+                        if (type === "InvalidRequest" || type === "NotFound") {
+                            // Goes back to the saved value
+                            drafts.delete(key);
+                        }
+                        else {
+                            // For example a lost connection. The text stays, and is sent again when the field is left
+                            drafts.set(key, { text: sent.text, saved: false });
+                        }
                     }
 
                     throw error;

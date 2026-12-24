@@ -77,7 +77,7 @@ async fn queue_then_list_in_order()
     assert_eq!(ids.len(), 2);
 
     let listed = fixture.ok("list_print_queue", json!({})).await;
-    assert_eq!(listed, added);
+    assert_eq!(listed["items"], added["items"]);
 
     let first = &listed["items"][0];
     assert_eq!(first["item_id"], ids[0]);
@@ -90,6 +90,27 @@ async fn queue_then_list_in_order()
     assert_eq!(listed["items"][1]["quantity"], 1);
     assert_eq!(listed["items"][1]["notes"], Value::Null);
     assert_eq!(fixture.server.changes(), [fixture.library.alice.user.id]);
+}
+
+#[tokio::test]
+async fn long_queue_is_listed_in_pages()
+{
+    let fixture = Fixture::new().await;
+    let cube = fixture.library.cube_id;
+    let ids = fixture.queue(&[cube; 30]).await;
+    let page = |arguments: Value| fixture.ok("list_print_queue", arguments);
+
+    let first = page(json!({})).await;
+    assert_eq!(item_ids(&first), ids[..25]);
+    assert_eq!((&first["total"], &first["has_more"]), (&json!(30), &json!(true)));
+
+    let second = page(json!({ "page": 2 })).await;
+    assert_eq!(item_ids(&second), ids[25..]);
+    assert_eq!(second["has_more"], false);
+
+    assert_eq!(page(json!({ "page_size": 30 })).await["has_more"], false);
+    assert_eq!(item_ids(&page(json!({ "page": 9 })).await), [] as [i64; 0]);
+    assert!(fixture.err("list_print_queue", json!({ "page": 0 })).await.contains("page starts at 1"));
 }
 
 #[tokio::test]

@@ -54,7 +54,7 @@ struct LibraryOverview {
 }
 
 /// Page number and size to use, from what the client asked for.
-fn page_bounds(page: Option<u32>, page_size: Option<u32>) -> Result<(u32, u32), ToolError>
+pub(super) fn page_bounds(page: Option<u32>, page_size: Option<u32>) -> Result<(u32, u32), ToolError>
 {
     let page = page.unwrap_or(1);
     let page_size = page_size.unwrap_or(DEFAULT_PAGE_SIZE).min(MAX_PAGE_SIZE);

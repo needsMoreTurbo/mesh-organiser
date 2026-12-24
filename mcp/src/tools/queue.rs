@@ -12,7 +12,10 @@ use rmcp::{
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 
-use super::edit::{check_id_count, not_found, owned_models, partly_applied, unique};
+use super::{
+    edit::{check_id_count, not_found, owned_models, partly_applied, unique},
+    read::page_bounds,
+};
 use crate::{access::caller, error::ToolError, server::MeshServer};
 
 const MAX_ITEMS_PER_CALL: usize = 100;
@@ -80,6 +83,10 @@ impl MoveTo {
 struct ListQueueParams {
     /// Also list the 50 most recently finished items
     include_finished: Option<bool>,
+    /// Starts at 1, which is the default
+    page: Option<u32>,
+    /// Defaults to 25. At most 100, larger values are lowered to that
+    page_size: Option<u32>,
 }
 
 #[derive(Deserialize, JsonSchema)]
@@ -142,6 +149,17 @@ struct QueueEntry {
 #[derive(Serialize, JsonSchema)]
 struct QueueEntries {
     items: Vec<QueueEntry>,
+}
+
+#[derive(Serialize, JsonSchema)]
+struct QueuePage {
+    items: Vec<QueueEntry>,
+    page: u32,
+    page_size: u32,
+    /// How many items there are on all pages
+    total: usize,
+    /// Whether the next page has more items
+    has_more: bool,
 }
 
 impl QueueEntry {
@@ -225,20 +243,31 @@ fn after_change(
 impl MeshServer {
     #[tool(
         description = "List the print queue: the items being printed, then the waiting ones in the order they will be printed. \
-item_id identifies an entry in the queue and is not the model_id.",
+Returns one page of at most 100; ask for the next page while has_more is true. item_id identifies an entry in the queue and is not the model_id.",
         annotations(read_only_hint = true, open_world_hint = false)
     )]
     async fn list_print_queue(
         &self,
         Parameters(params): Parameters<ListQueueParams>,
         context: RequestContext<RoleServer>,
-    ) -> Result<Json<QueueEntries>, ToolError>
+    ) -> Result<Json<QueuePage>, ToolError>
     {
         let user = &caller(&context)?.user;
+        let (page, page_size) = page_bounds(params.page, params.page_size)?;
         let db = self.app_state().db;
         let items = print_queue_db::get_queue(&db, user, params.include_finished.unwrap_or(false)).await?;
 
-        Ok(Json(QueueEntries { items: entries(&db, user, items).await? }))
+        let total = items.len();
+        let offset = (page as usize - 1).saturating_mul(page_size as usize);
+        let items: Vec<QueueItem> = items.into_iter().skip(offset).take(page_size as usize).collect();
+
+        Ok(Json(QueuePage {
+            has_more: offset.saturating_add(items.len()) < total,
+            items: entries(&db, user, items).await?,
+            page,
+            page_size,
+            total,
+        }))
     }
 
     #[tool(
