@@ -298,7 +298,10 @@ impl axum::serve::Listener for ReleasingListener {
 mod tests {
     use std::{
         path::Path,
-        sync::Mutex,
+        sync::{
+            Mutex,
+            atomic::{AtomicU16, Ordering},
+        },
         time::Instant,
     };
 
@@ -341,12 +344,19 @@ mod tests {
         }
     }
 
+    /// A port that only this test uses. Not one the system picks for port 0: it also hands those to
+    /// other tests and to outgoing connections, which would take the port while the server is stopped.
     fn free_port() -> u16 {
-        std::net::TcpListener::bind("127.0.0.1:0")
-            .unwrap()
-            .local_addr()
-            .unwrap()
-            .port()
+        static NEXT: AtomicU16 = AtomicU16::new(0);
+        let first = 20000 + (std::process::id() % 500) as u16 * 20;
+
+        loop {
+            let port = first + NEXT.fetch_add(1, Ordering::Relaxed);
+
+            if std::net::TcpListener::bind(("127.0.0.1", port)).is_ok() {
+                return port;
+            }
+        }
     }
 
     fn running(port: u16) -> McpStatus {
