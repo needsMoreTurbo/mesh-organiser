@@ -29,9 +29,7 @@ pub enum ApplicationError {
 impl From<QueueError> for ApplicationError {
     fn from(value: QueueError) -> Self {
         match value {
-            QueueError::NotFound => {
-                ApplicationError::NotFound("Queue item or model not found".to_string())
-            }
+            QueueError::NotFound => ApplicationError::NotFound(value.to_string()),
             QueueError::Invalid(text) => ApplicationError::InvalidRequest(text),
             QueueError::Database(e) => ApplicationError::DatabaseError(e),
         }

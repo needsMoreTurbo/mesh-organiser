@@ -8,13 +8,13 @@ use crate::{error::ApplicationError, tauri_app_state::TauriAppState};
 
 #[tauri::command]
 pub async fn get_queue(
-    include_finished: bool,
+    include_finished: Option<bool>,
     state: State<'_, TauriAppState>,
 ) -> Result<Vec<QueueItem>, ApplicationError> {
     let items = print_queue_db::get_queue(
         &state.app_state.db,
         &state.get_current_user(),
-        include_finished,
+        include_finished.unwrap_or(false),
     )
     .await?;
 
