@@ -111,7 +111,8 @@ struct UpdateQueueItemParams {
     quantity: Option<i64>,
     /// New notes, or "" to clear them. Leave out to keep the current ones
     notes: Option<String>,
-    /// "done" also marks the model as printed. Leave out to keep the current status
+    /// "done" also marks the model as printed, which leaving "done" doesn't undo. A new status puts the item at the
+    /// end of that status. Leave out to keep the current status
     status: Option<Status>,
     /// Change the place in the print order. Only for items that are waiting, or are set to waiting in this call
     move_to: Option<MoveTo>,
@@ -182,23 +183,42 @@ async fn entries(db: &DbContext, user: &User, items: Vec<QueueItem>) -> Result<V
 /// The user's items in the order of `ids`, which must not have duplicates. Errors naming every id that isn't theirs.
 async fn owned_items(db: &DbContext, user: &User, ids: &[i64]) -> Result<Vec<QueueItem>, ToolError>
 {
-    let mut items = Vec::with_capacity(ids.len());
-    let mut missing = Vec::new();
-
-    for id in ids {
-        // An update without changes returns the item as it is. Listing the queue would miss older finished items
-        match print_queue_db::update_queue_item(db, user, *id, QueueItemUpdate::default()).await {
-            Ok(item) => items.push(item),
-            Err(QueueError::NotFound) => missing.push(*id),
-            Err(error) => return Err(error.into()),
-        }
-    }
+    let mut found: HashMap<i64, QueueItem> = print_queue_db::get_queue_items(db, user, ids)
+        .await?
+        .into_iter()
+        .map(|item| (item.id, item))
+        .collect();
+    let missing: Vec<i64> = ids.iter().copied().filter(|id| !found.contains_key(id)).collect();
 
     if !missing.is_empty() {
         return Err(not_found("Queue item", &missing));
     }
 
-    Ok(items)
+    Ok(ids.iter().filter_map(|id| found.remove(id)).collect())
+}
+
+/// For an item that could not be moved after its other changes were saved.
+fn move_failed(id: i64, error: QueueError) -> ToolError
+{
+    let applied = format!("changes to queue item {id}");
+
+    match error {
+        QueueError::Database(_) => partly_applied(error, applied),
+        _ => ToolError::new(format!("The item was not moved: {error}. Already applied: {applied}")),
+    }
+}
+
+/// The reply to a change that is already saved. A failure has to say so, or a retry would add items again.
+fn after_change(
+    reply: Result<Vec<QueueEntry>, ToolError>,
+    applied: impl AsRef<str>,
+) -> Result<Vec<QueueEntry>, ToolError>
+{
+    match reply {
+        Ok(entries) if !entries.is_empty() => Ok(entries),
+        Ok(_) => Err(partly_applied(ToolError::internal("Changed queue items can't be listed"), applied)),
+        Err(error) => Err(partly_applied(error, applied)),
+    }
 }
 
 #[tool_router(router = queue_tools, vis = "pub(crate)")]
@@ -256,12 +276,16 @@ Returns the new items, whose item_id is not the model_id. If any entry is invali
         let added = print_queue_db::add_to_queue(&db, user, &items, place).await?;
         self.shared.host.library_changed(user.id);
 
-        Ok(Json(QueueEntries { items: entries(&db, user, added).await? }))
+        let ids: Vec<String> = added.iter().map(|item| item.id.to_string()).collect();
+        let reply = entries(&db, user, added).await;
+
+        Ok(Json(QueueEntries { items: after_change(reply, format!("added queue items {}", ids.join(", ")))? }))
     }
 
     #[tool(
         description = "Change one item of the print queue: quantity, notes, status or place in the print order. \
-Status \"done\" also marks the model as printed. item_id is not the model_id.",
+Status \"done\" also marks the model as printed, and leaving \"done\" keeps that mark. A new status puts the item \
+at the end of that status, so back to waiting means the back of the list unless move_to is given. item_id is not the model_id.",
         annotations(read_only_hint = false, destructive_hint = true, idempotent_hint = true, open_world_hint = false)
     )]
     async fn update_queue_item(
@@ -326,15 +350,14 @@ Status \"done\" also marks the model as printed. item_id is not the model_id.",
             }
 
             self.shared.host.library_changed(user.id);
-            return Err(partly_applied(error, format!("changes to queue item {id}, but it was not moved")));
+            return Err(move_failed(id, error));
         }
 
         self.shared.host.library_changed(user.id);
-        entries(&db, user, vec![item])
-            .await?
-            .pop()
-            .map(Json)
-            .ok_or_else(|| not_found("Queue item", &[id]))
+        let reply = entries(&db, user, vec![item]).await;
+        let mut reply = after_change(reply, format!("changes to queue item {id}"))?;
+
+        Ok(Json(reply.remove(0)))
     }
 
     #[tool(
@@ -364,5 +387,53 @@ item_ids are not model ids.",
         self.shared.host.library_changed(user.id);
 
         Ok(Json(QueueEntries { items: removed }))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use db::DbError;
+    use rmcp::model::IntoContents;
+
+    use super::*;
+
+    fn text(error: ToolError) -> String
+    {
+        format!("{:?}", error.into_contents())
+    }
+
+    #[test]
+    fn failed_move_keeps_the_reason_and_says_what_was_applied()
+    {
+        for error in [QueueError::Invalid("No longer waiting".into()), QueueError::NotFound] {
+            let reason = error.to_string();
+            let message = text(move_failed(5, error));
+
+            assert!(message.contains(&reason), "{message}");
+            assert!(message.contains("Already applied: changes to queue item 5"), "{message}");
+        }
+    }
+
+    #[test]
+    fn database_error_during_move_stays_hidden()
+    {
+        let message = text(move_failed(5, QueueError::Database(DbError::Protocol("internal detail".into()))));
+
+        assert!(!message.contains("internal detail"), "{message}");
+        assert!(message.contains("Already applied: changes to queue item 5"), "{message}");
+    }
+
+    #[test]
+    fn failed_reply_says_the_change_was_applied()
+    {
+        for reply in [Err(ToolError::internal("internal detail")), Ok(Vec::new())] {
+            let Err(error) = after_change(reply, "added queue items 5") else {
+                panic!("got a reply");
+            };
+            let message = text(error);
+
+            assert!(!message.contains("internal detail"), "{message}");
+            assert!(message.contains("Already applied: added queue items 5"), "{message}");
+        }
     }
 }

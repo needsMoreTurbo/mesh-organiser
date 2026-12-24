@@ -195,6 +195,22 @@ pub async fn get_queue(db: &DbContext, user: &User, include_finished: bool) -> R
     Ok(rows.iter().map(read_item).collect::<Result<_, _>>()?)
 }
 
+/// The user's items with these ids, in no particular order. Ids without such an item are left out
+pub async fn get_queue_items(db: &DbContext, user: &User, ids: &[i64]) -> Result<Vec<QueueItem>, QueueError> {
+    let query = format!(
+        "SELECT {} FROM print_queue WHERE queue_user_id = ? AND queue_id IN (SELECT value FROM json_each(?))",
+        ITEM_COLUMNS
+    );
+
+    let rows = sqlx::query(&query)
+        .bind(user.id)
+        .bind(format!("[{}]", join(ids, ",")))
+        .fetch_all(db)
+        .await?;
+
+    Ok(rows.iter().map(read_item).collect::<Result<_, _>>()?)
+}
+
 pub async fn get_queue_counts(db: &DbContext, user: &User) -> Result<QueueCounts, QueueError> {
     let row = sqlx::query(
         "SELECT COUNT(CASE WHEN queue_status = ? THEN 1 END) AS waiting, COUNT(CASE WHEN queue_status = ? THEN 1 END) AS printing

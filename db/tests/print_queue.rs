@@ -551,3 +551,21 @@ async fn left_out_notes_differ_from_null_notes()
         assert!(serde_json::from_str::<QueuePlace>(json).unwrap() == place);
     }
 }
+
+#[tokio::test]
+async fn get_items_returns_only_own_existing_ones()
+{
+    let (_dir, db, alice, bob) = setup().await;
+    let mine = queue(&db, &alice, add_model(&db, &alice, "cube").await, 2).await;
+    let theirs = queue(&db, &bob, add_model(&db, &bob, "secret").await, 1).await;
+    set_status(&db, &alice, mine[0], QueueStatus::Done).await;
+    let before = snapshot(&db).await;
+
+    let items = print_queue_db::get_queue_items(&db, &alice, &[mine[1], theirs[0], 999, mine[0], mine[1]]).await.unwrap();
+
+    let mut found = ids(&items);
+    found.sort();
+    assert_eq!(found, mine);
+    assert!(print_queue_db::get_queue_items(&db, &alice, &[]).await.unwrap().is_empty());
+    assert_eq!(snapshot(&db).await, before);
+}

@@ -210,7 +210,7 @@ async fn invalid_calls_change_nothing()
         ("remove_from_queue", json!({ "item_ids": [] }), "at least one"),
         ("remove_from_queue", json!({ "item_ids": vec![a; 101] }), "at most 100"),
         ("update_queue_item", json!({ "item_id": a }), "Nothing to change"),
-        ("update_queue_item", json!({ "item_id": a, "quantity": 1000, "move_to": front }), "Quantity"),
+        ("update_queue_item", json!({ "item_id": a, "quantity": 1000, "move_to": { "place": "back" } }), "Quantity"),
         ("update_queue_item", json!({ "item_id": a, "status": "done", "move_to": front }), "waiting"),
         ("update_queue_item", json!({ "item_id": printing, "quantity": 2, "move_to": front }), "waiting"),
         ("update_queue_item", json!({ "item_id": a, "move_to": {} }), "either place or before_item_id"),
