@@ -249,7 +249,7 @@ pub(super) fn check_id_count(ids: &[i64], field: &str) -> Result<(), ToolError>
     Ok(())
 }
 
-fn not_found(kind: &str, ids: &[i64]) -> ToolError
+pub(super) fn not_found(kind: &str, ids: &[i64]) -> ToolError
 {
     let list = ids.iter().map(i64::to_string).collect::<Vec<_>>().join(", ");
     let (plural, verb) = if ids.len() == 1 { ("", "was") } else { ("s", "were") };

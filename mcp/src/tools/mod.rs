@@ -4,5 +4,6 @@
 mod delete;
 mod edit;
 mod import;
+mod queue;
 mod read;
 mod read_types;

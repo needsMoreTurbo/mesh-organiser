@@ -38,7 +38,7 @@ impl MeshServer {
     // Each file in tools/ has its own router
     fn all_tools() -> ToolRouter<Self>
     {
-        Self::read_tools() + Self::edit_tools() + Self::delete_tools() + Self::import_tools()
+        Self::read_tools() + Self::edit_tools() + Self::delete_tools() + Self::import_tools() + Self::queue_tools()
     }
 
     /// Get this once per tool call and don't keep it, as the configuration inside is a snapshot.

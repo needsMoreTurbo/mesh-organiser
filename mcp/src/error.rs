@@ -1,6 +1,6 @@
 use std::fmt::{Debug, Display};
 
-use db::DbError;
+use db::{DbError, print_queue_db::QueueError};
 use rmcp::model::{CallToolResponse, CallToolResult, ContentBlock, IntoContents};
 use service::ServiceError;
 
@@ -35,6 +35,17 @@ impl From<DbError> for ToolError {
         match error {
             DbError::RowNotFound => ToolError::not_found("The requested item"),
             error => ToolError::internal(error),
+        }
+    }
+}
+
+impl From<QueueError> for ToolError {
+    fn from(error: QueueError) -> Self
+    {
+        match error {
+            // These texts are meant for users, unlike the one of a database error
+            QueueError::NotFound | QueueError::Invalid(_) => ToolError::new(error.to_string()),
+            QueueError::Database(error) => ToolError::internal(error),
         }
     }
 }
@@ -78,6 +89,7 @@ mod tests {
             ToolError::from(ServiceError::InternalError(path.into())),
             ToolError::from(ServiceError::FileSystemFault(std::io::Error::other(path))),
             ToolError::from(ServiceError::DatabaseError(DbError::Protocol(path.into()))),
+            ToolError::from(QueueError::Database(DbError::Protocol(path.into()))),
         ] {
             assert!(!error.0.contains(path), "{}", error.0);
         }

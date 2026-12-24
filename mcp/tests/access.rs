@@ -12,12 +12,12 @@ use tokio::sync::Notify;
 use tokio_util::sync::CancellationToken;
 
 const READ_TOOLS: &[&str] = &[
-    "get_group", "get_model", "library_overview", "list_labels", "list_resources", "search_groups", "search_models",
-    "view_thumbnails",
+    "get_group", "get_model", "library_overview", "list_labels", "list_print_queue", "list_resources", "search_groups",
+    "search_models", "view_thumbnails",
 ];
 const EDIT_TOOLS: &[&str] = &[
     "create_group", "create_label", "import_from_url", "label_models", "move_models_to_group", "update_group",
-    "update_label", "update_models",
+    "queue_models", "remove_from_queue", "update_label", "update_models", "update_queue_item",
 ];
 const DELETE_TOOLS: &[&str] = &["delete_label", "delete_models", "ungroup"];
 
@@ -311,6 +311,8 @@ async fn overview_describes_the_library_of_the_token_owner()
             "group_count": 4,
             "label_count": 5,
             "resource_count": 6,
+            "queued_count": 0,
+            "printing_count": 0,
             "can_import_local_files": false,
             "can_create_upload_links": true,
         })
@@ -327,6 +329,8 @@ async fn overview_describes_the_library_of_the_token_owner()
             "group_count": 3,
             "label_count": 2,
             "resource_count": 1,
+            "queued_count": 0,
+            "printing_count": 0,
             "can_import_local_files": true,
             "can_create_upload_links": false,
         })

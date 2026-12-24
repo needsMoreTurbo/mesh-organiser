@@ -6,7 +6,7 @@ use db::{
     label_db,
     model::{FileType, Model, ModelFlags, User},
     model_db::{self, ModelFilterOptions},
-    resource_db,
+    print_queue_db, resource_db,
 };
 use rmcp::{
     Json, RoleServer,
@@ -43,6 +43,10 @@ struct LibraryOverview {
     group_count: usize,
     label_count: usize,
     resource_count: usize,
+    /// Items in the print queue that are waiting
+    queued_count: usize,
+    /// Items in the print queue that are being printed
+    printing_count: usize,
     /// Whether files on the user's computer can be imported by path
     can_import_local_files: bool,
     /// Whether files can be uploaded through a one-time link
@@ -127,6 +131,7 @@ impl MeshServer {
         let user = &caller.user;
         let db = self.app_state().db;
         let capabilities = self.shared.host.capabilities();
+        let queue = print_queue_db::get_queue_counts(&db, user).await?;
 
         Ok(Json(LibraryOverview {
             user_name: user.username.clone(),
@@ -137,6 +142,8 @@ impl MeshServer {
             group_count: group_db::get_group_count(&db, user, false).await?,
             label_count: label_db::get_labels(&db, user, false).await?.len(),
             resource_count: resource_db::get_resources(&db, user).await?.len(),
+            queued_count: queue.waiting,
+            printing_count: queue.printing,
             can_import_local_files: capabilities.local_files,
             can_create_upload_links: capabilities.upload_links,
         }))
