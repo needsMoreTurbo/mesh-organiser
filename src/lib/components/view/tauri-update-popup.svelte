@@ -54,7 +54,7 @@
         <CardContent class="flex flex-col gap-4">
             <p>A new version of Mesh Organiser (v{props.update.currentVersion} -&gt; v{props.update.version}) is available. Do you want to update?</p>
 
-            <a href="https://github.com/suchmememanyskill/mesh-organiser/releases" target="_blank" class="{buttonVariants({ variant: "ghost"})} w-full flex gap-2">
+            <a href="https://github.com/needsMoreTurbo/mesh-organiser/releases" target="_blank" class="{buttonVariants({ variant: "ghost"})} w-full flex gap-2">
                 <Link /> 
                 View changelog
             </a>
