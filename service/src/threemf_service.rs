@@ -15,6 +15,7 @@ use crate::{AppState, ServiceError, cleanse_evil_from_name, export_service, impo
 
 // A small 3mf can unpack to more than fits in memory
 const MAX_CONFIG_BYTES: u64 = 32 * 1024 * 1024;
+const MAX_MODEL_BYTES: u64 = 1024 * 1024 * 1024;
 
 #[derive(Deserialize)]
 pub struct ProjectSettingsConfig {
@@ -197,6 +198,38 @@ pub async fn extract_metadata(model : &Model, app_state: &AppState) -> Result<Th
     return Err(ServiceError::InternalError("Failed to extract metadata".to_string()));
 }
 
+// Reading the models needs several times their unpacked size in memory
+async fn check_size_of_models(threemf_path: PathBuf, max_bytes: u64) -> Result<(), ServiceError> {
+    let mut zip = open_zip(threemf_path).await?;
+    let mut bytes_left = max_bytes;
+    let mut buffer = vec![0; 64 * 1024];
+
+    for i in 0..zip.file().entries().len() {
+        if !zip.file().entries()[i].filename().as_str().is_ok_and(|name| name.ends_with(".model")) {
+            continue;
+        }
+
+        let mut file = zip.reader_with_entry(i).await?;
+
+        // The size in the zip can be a lie, so this counts what is really read
+        loop {
+            let length = file.read(&mut buffer).await? as u64;
+
+            if length == 0 {
+                break;
+            }
+
+            if length > bytes_left {
+                return Err(ServiceError::InternalError("The models in this 3MF file are too large".to_string()));
+            }
+
+            bytes_left -= length;
+        }
+    }
+
+    Ok(())
+}
+
 fn extract_models_inner(theemf_path : PathBuf, temp_dir : &PathBuf, names_map : IndexMap<u32, String>) -> Result<(), ServiceError> {
     let handle = std::fs::File::open(theemf_path)?;
     let threemf_model = threemf::read(handle)?;
@@ -210,14 +243,17 @@ fn extract_models_inner(theemf_path : PathBuf, temp_dir : &PathBuf, names_map : 
     for obj in objects {
         let mesh = obj.mesh.as_ref().unwrap();
         
-        let obj_name = match names_map.get(&(obj.id as u32)) {
-            Some(name) => name.clone(),
-            None => obj.name.as_ref()
-                .map(|s| cleanse_evil_from_name(s))
-                .unwrap_or_else(|| format!("object_{}", obj.id))
-        };
+        let obj_name = names_map.get(&(obj.id as u32))
+            .or(obj.name.as_ref())
+            .map(|s| cleanse_evil_from_name(s))
+            .filter(|s| !s.is_empty())
+            .unwrap_or_else(|| format!("object_{}", obj.id));
         
-        let stl_path = temp_dir.join(format!("{}.stl", obj_name));
+        let mut stl_path = temp_dir.join(format!("{}.stl", obj_name));
+
+        if stl_path.exists() {
+            stl_path = temp_dir.join(format!("{}_{}.stl", obj_name, obj.id));
+        }
 
         let mut triangles = Vec::new();
         
@@ -279,6 +315,7 @@ pub async fn extract_models(model : &Model, user: &User, app_state: &AppState) -
 
     {
         let temp_dir = temp_dir.clone();
+        check_size_of_models(theemf_path.clone(), MAX_MODEL_BYTES).await?;
         let names_map = fetch_model_settings_config_from_3mf(theemf_path.clone()).await.unwrap_or_default();
 
         tokio::task::spawn_blocking(move || {
@@ -333,5 +370,44 @@ mod tests {
         });
 
         std::fs::remove_file(&path).unwrap();
+    }
+
+    const MODEL: &str = r#"<model xmlns="http://schemas.microsoft.com/3dmanufacturing/core/2015/02" unit="millimeter"><resources>
+        <object id="1" type="model"><mesh><vertices><vertex x="0" y="0" z="0"/><vertex x="1" y="0" z="0"/><vertex x="0" y="1" z="0"/></vertices><triangles><triangle v1="0" v2="1" v3="2"/></triangles></mesh></object>
+        <object id="2" type="model"><mesh><vertices><vertex x="0" y="0" z="0"/><vertex x="1" y="0" z="0"/><vertex x="0" y="1" z="0"/></vertices><triangles><triangle v1="0" v2="1" v3="2"/></triangles></mesh></object>
+        </resources><build><item objectid="1"/></build></model>"#;
+
+    #[test]
+    fn model_files_are_limited_and_stay_in_their_folder() {
+        let dir = std::env::temp_dir().join(format!("threemf_models_test_{}", std::process::id()));
+        let output = dir.join("output");
+        std::fs::create_dir_all(&output).unwrap();
+        let path = dir.join("model.3mf");
+        let runtime = tokio::runtime::Builder::new_current_thread().build().unwrap();
+
+        runtime.block_on(async {
+            let mut bytes = Vec::new();
+            let mut writer = ZipFileWriter::with_tokio(&mut bytes);
+            let entry = ZipEntryBuilder::new("3D/3dmodel.model".into(), Compression::Deflate);
+            writer.write_entry_whole(entry, MODEL.as_bytes()).await.unwrap();
+            writer.close().await.unwrap();
+            std::fs::write(&path, bytes).unwrap();
+
+            check_size_of_models(path.clone(), MODEL.len() as u64).await.unwrap();
+            let error = check_size_of_models(path.clone(), MODEL.len() as u64 - 1).await.unwrap_err();
+            assert!(matches!(&error, ServiceError::InternalError(message) if message.contains("too large")), "{:?}", error);
+        });
+
+        let escaping = dir.join("escaped").to_str().unwrap().to_string();
+        extract_models_inner(path.clone(), &output, IndexMap::from([(1, escaping), (2, "../escaped".to_string())])).unwrap();
+        assert!(!dir.join("escaped.stl").exists());
+        assert_eq!(std::fs::read_dir(&output).unwrap().count(), 2);
+
+        std::fs::remove_dir_all(&output).unwrap();
+        std::fs::create_dir(&output).unwrap();
+        extract_models_inner(path, &output, IndexMap::from([(1, "Lid".to_string()), (2, "Lid".to_string())])).unwrap();
+        assert!(output.join("Lid.stl").exists() && output.join("Lid_2.stl").exists());
+
+        std::fs::remove_dir_all(&dir).unwrap();
     }
 }
