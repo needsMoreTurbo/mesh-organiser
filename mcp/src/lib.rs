@@ -11,6 +11,7 @@ mod access;
 mod auth;
 mod dto;
 mod error;
+mod export_flow;
 mod host;
 mod import_flow;
 mod server;
@@ -56,7 +57,7 @@ pub(crate) struct Shared {
     pub edit_lock: Mutex<()>,
 }
 
-/// Serves `/mcp`, where every request needs a valid access token. Hosts with upload links also get
+/// Serves `/mcp`, where every request needs a valid access token. Hosts with one-time links also get
 /// `/mcp/upload/{ticket}`, which has its own limit for the size of uploads.
 pub fn router(host: Arc<dyn McpHost>, mut options: RouterOptions) -> Router
 {
@@ -91,7 +92,7 @@ pub fn router(host: Arc<dyn McpHost>, mut options: RouterOptions) -> Router
         .route_layer(middleware::from_fn_with_state(shared.clone(), auth::require_token));
 
     // Routes that need no token go here, so that the layer below still covers them
-    if shared.host.capabilities().upload_links {
+    if shared.host.capabilities().one_time_links {
         router = router.merge(tickets::upload_router(shared.clone()));
     }
 

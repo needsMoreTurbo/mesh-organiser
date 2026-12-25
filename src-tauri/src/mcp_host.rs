@@ -37,7 +37,7 @@ impl McpHost for TauriMcpHost {
     fn capabilities(&self) -> HostCapabilities {
         HostCapabilities {
             local_files: true,
-            upload_links: false,
+            one_time_links: false,
         }
     }
 

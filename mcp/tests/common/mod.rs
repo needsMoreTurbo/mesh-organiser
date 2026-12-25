@@ -24,8 +24,8 @@ use service::{AppState, Configuration, import_service, import_state::ImportState
 use tempfile::TempDir;
 use tower::ServiceExt;
 
-pub const SERVER: HostCapabilities = HostCapabilities { local_files: false, upload_links: true };
-pub const DESKTOP: HostCapabilities = HostCapabilities { local_files: true, upload_links: false };
+pub const SERVER: HostCapabilities = HostCapabilities { local_files: false, one_time_links: true };
+pub const DESKTOP: HostCapabilities = HostCapabilities { local_files: true, one_time_links: false };
 
 /// Sent by clients from before 2026-07-28
 pub const LEGACY_VERSION: &str = "2025-06-18";

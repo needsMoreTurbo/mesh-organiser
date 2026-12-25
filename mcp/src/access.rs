@@ -26,7 +26,7 @@ pub(crate) fn caller(context: &RequestContext<RoleServer>) -> Result<&McpCaller,
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum Capability {
     LocalFiles,
-    UploadLinks,
+    OneTimeLinks,
 }
 
 pub(crate) struct ToolAccess {
@@ -65,7 +65,7 @@ pub(crate) const TOOL_ACCESS: &[ToolAccess] = &[
     tool("move_models_to_group", McpAccess::Edit),
     tool("import_from_url", McpAccess::Edit),
     tool_with("import_from_path", McpAccess::Edit, Capability::LocalFiles),
-    tool_with("create_upload_link", McpAccess::Edit, Capability::UploadLinks),
+    tool_with("create_upload_link", McpAccess::Edit, Capability::OneTimeLinks),
     tool("queue_models", McpAccess::Edit),
     tool("update_queue_item", McpAccess::Edit),
     tool("remove_from_queue", McpAccess::Edit),
@@ -89,9 +89,9 @@ impl ToolAccess {
                     "{} is not available here: this server can't read files on your computer", self.name
                 )));
             }
-            Some(Capability::UploadLinks) if !capabilities.upload_links => {
+            Some(Capability::OneTimeLinks) if !capabilities.one_time_links => {
                 return Err(ToolError::new(format!(
-                    "{} is not available here: this app doesn't use upload links", self.name
+                    "{} is not available here: this app doesn't use one-time links", self.name
                 )));
             }
             _ => {}

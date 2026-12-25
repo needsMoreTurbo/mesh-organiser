@@ -124,8 +124,27 @@ pub fn model_file_name(name: &str) -> Option<String>
         return None;
     }
 
-    let stem: String = stem.chars().filter(|c| !c.is_control()).collect();
-    let mut stem = cleanse_evil_from_name(&stem).trim_matches(|c: char| c == '.' || c.is_whitespace()).to_string();
+    let stem = clean_stem(stem);
+
+    let name = format!("{}.{}", stem, extension);
+
+    // This becomes the name of the model
+    (!prettify_file_name(&PathBuf::from(&name), false).is_empty() && !stem.is_empty()).then_some(name)
+}
+
+/// Turns any text into a name that is safe to create a file with, without an extension.
+pub fn safe_file_stem(name: &str) -> String
+{
+    let stem = clean_stem(name);
+
+    if stem.is_empty() { String::from("model") } else { stem }
+}
+
+/// May return an empty string.
+fn clean_stem(name: &str) -> String
+{
+    let name: String = name.chars().filter(|c| !c.is_control()).collect();
+    let mut stem = cleanse_evil_from_name(&name).trim_matches(|c: char| c == '.' || c.is_whitespace()).to_string();
 
     while stem.len() > MAX_STEM_BYTES {
         stem.pop();
@@ -137,10 +156,7 @@ pub fn model_file_name(name: &str) -> Option<String>
         stem.insert(0, '_');
     }
 
-    let name = format!("{}.{}", stem, extension);
-
-    // This becomes the name of the model
-    (!prettify_file_name(&PathBuf::from(&name), false).is_empty() && !stem.is_empty()).then_some(name)
+    stem
 }
 
 /// Whether this address is on the public internet, and not a local network, this computer or a service of the hosting provider.

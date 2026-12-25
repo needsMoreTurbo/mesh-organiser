@@ -15,6 +15,6 @@ pub trait McpHost: Send + Sync + 'static {
 pub struct HostCapabilities {
     /// Files can be imported from a path, because the server runs on the user's own computer.
     pub local_files: bool,
-    /// Files can be uploaded through one-time links.
-    pub upload_links: bool,
+    /// Files can be sent to and from the server through one-time links, because it may run on another computer.
+    pub one_time_links: bool,
 }

@@ -52,7 +52,7 @@ impl McpHost for WebMcpHost {
     fn capabilities(&self) -> HostCapabilities {
         HostCapabilities {
             local_files: false,
-            upload_links: true,
+            one_time_links: true,
         }
     }
 

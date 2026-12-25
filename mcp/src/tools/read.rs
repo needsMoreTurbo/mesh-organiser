@@ -145,7 +145,7 @@ impl MeshServer {
             queued_count: queue.waiting,
             printing_count: queue.printing,
             can_import_local_files: capabilities.local_files,
-            can_create_upload_links: capabilities.upload_links,
+            can_create_upload_links: capabilities.one_time_links,
         }))
     }
 
