@@ -3,6 +3,7 @@
 
 mod delete;
 mod edit;
+mod export;
 mod import;
 mod queue;
 mod read;

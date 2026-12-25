@@ -19,6 +19,8 @@ const EDIT_TOOLS: &[&str] = &[
     "create_group", "create_label", "import_from_url", "label_models", "move_models_to_group", "update_group",
     "queue_models", "remove_from_queue", "update_label", "update_models", "update_queue_item",
 ];
+/// Only listed on the desktop
+const DESKTOP_EDIT_TOOLS: &[&str] = &["export_models", "import_from_path", "open_in_slicer"];
 const DELETE_TOOLS: &[&str] = &["delete_label", "delete_models", "ungroup"];
 
 fn sorted(lists: &[&[&str]]) -> Vec<String>
@@ -110,7 +112,10 @@ async fn readonly_lists_no_edit_tools()
     let library = TestLibrary::new().await;
 
     assert_eq!(library.server().list_tools(&library.alice.read_token).await, sorted(&[READ_TOOLS]));
-    assert_eq!(library.desktop().list_tools(&library.alice.read_token).await, sorted(&[READ_TOOLS]));
+    assert_eq!(
+        library.desktop().list_tools(&library.alice.read_token).await,
+        sorted(&[READ_TOOLS, &["export_models"]])
+    );
 }
 
 #[tokio::test]
@@ -121,6 +126,10 @@ async fn more_access_lists_more_tools()
     let links: &[&str] = &["create_upload_link"];
 
     assert_eq!(server.list_tools(&library.alice.edit_token).await, sorted(&[READ_TOOLS, EDIT_TOOLS, links]));
+    assert_eq!(
+        library.desktop().list_tools(&library.alice.edit_token).await,
+        sorted(&[READ_TOOLS, EDIT_TOOLS, DESKTOP_EDIT_TOOLS])
+    );
     assert_eq!(
         server.list_tools(&library.alice.delete_token).await,
         sorted(&[READ_TOOLS, EDIT_TOOLS, links, DELETE_TOOLS])
@@ -318,8 +327,14 @@ async fn overview_describes_the_library_of_the_token_owner()
         })
     );
 
+    let mut desktop = library.desktop().tool_output(&library.bob.read_token, "library_overview", json!({})).await;
+    // Which slicers there are depends on the computer. export.rs tests these fields
+    let fields = desktop.as_object_mut().unwrap();
+    assert!(fields.remove("installed_slicers").is_some_and(|slicers| slicers.is_array()));
+    fields.remove("default_slicer");
+
     assert_eq!(
-        library.desktop().tool_output(&library.bob.read_token, "library_overview", json!({})).await,
+        desktop,
         json!({
             "user_name": "bob",
             "access": "read-only",

@@ -3,7 +3,10 @@
 
 use std::{
     path::{Path, PathBuf},
-    sync::{Arc, Mutex},
+    sync::{
+        Arc, Mutex,
+        atomic::{AtomicBool, Ordering},
+    },
 };
 
 use async_zip::{Compression, ZipEntryBuilder, tokio::write::ZipFileWriter};
@@ -20,7 +23,10 @@ use db::{
 };
 use mcp::{HostCapabilities, McpHost, RouterOptions};
 use serde_json::{Value, json};
-use service::{AppState, Configuration, import_service, import_state::ImportState, thumbnail_service};
+use service::{
+    AppState, Configuration, ServiceError, import_service, import_state::ImportState, slicer_service::Slicer,
+    thumbnail_service,
+};
 use tempfile::TempDir;
 use tower::ServiceExt;
 
@@ -96,9 +102,17 @@ impl TestLibrary {
     pub fn start(&self, capabilities: HostCapabilities, options: RouterOptions) -> TestServer
     {
         let changes = Arc::new(Mutex::new(Vec::new()));
-        let host = TestHost { state: self.state.clone(), capabilities, changes: changes.clone() };
+        let launches = Arc::new(Mutex::new(Vec::new()));
+        let broken_launcher = Arc::new(AtomicBool::new(false));
+        let host = TestHost {
+            state: self.state.clone(),
+            capabilities,
+            changes: changes.clone(),
+            launches: launches.clone(),
+            broken_launcher: broken_launcher.clone(),
+        };
 
-        TestServer { router: mcp::router(Arc::new(host), options), changes }
+        TestServer { router: mcp::router(Arc::new(host), options), changes, launches, broken_launcher }
     }
 
     /// Path for a file outside of the library, as if on the user's computer.
@@ -149,6 +163,15 @@ struct TestHost {
     state: AppState,
     capabilities: HostCapabilities,
     changes: Arc<Mutex<Vec<i64>>>,
+    launches: Arc<Mutex<Vec<Launch>>>,
+    broken_launcher: Arc<AtomicBool>,
+}
+
+/// A slicer that would have been started
+#[derive(Clone, Debug)]
+pub struct Launch {
+    pub slicer: String,
+    pub paths: Vec<PathBuf>,
 }
 
 impl McpHost for TestHost {
@@ -166,11 +189,22 @@ impl McpHost for TestHost {
     {
         self.changes.lock().unwrap().push(user_id);
     }
+
+    // Records the call, so that tests start no programs
+    fn open_in_slicer(&self, slicer: Slicer, paths: Vec<PathBuf>) -> Result<(), ServiceError>
+    {
+        assert!(!self.broken_launcher.load(Ordering::SeqCst), "the launcher broke");
+        let slicer = serde_json::to_value(slicer).unwrap().as_str().unwrap().to_string();
+        self.launches.lock().unwrap().push(Launch { slicer, paths });
+        Ok(())
+    }
 }
 
 pub struct TestServer {
     pub router: Router,
     changes: Arc<Mutex<Vec<i64>>>,
+    launches: Arc<Mutex<Vec<Launch>>>,
+    broken_launcher: Arc<AtomicBool>,
 }
 
 pub struct TestResponse {
@@ -239,6 +273,18 @@ impl TestServer {
         let result = self.call_tool(token, name, arguments).await;
         assert_eq!(result["isError"], true, "{result}");
         result["content"][0]["text"].as_str().unwrap().to_string()
+    }
+
+    /// The slicers that would have been started so far.
+    pub fn launches(&self) -> Vec<Launch>
+    {
+        self.launches.lock().unwrap().clone()
+    }
+
+    /// Makes the next starts of a slicer panic.
+    pub fn break_launcher(&self)
+    {
+        self.broken_launcher.store(true, Ordering::SeqCst);
     }
 
     /// The user ids `library_changed` was called with so far.

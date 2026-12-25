@@ -48,7 +48,7 @@ struct ModelUpdate {
     favorite: Option<bool>,
 }
 
-struct CheckedUpdate {
+pub(super) struct CheckedUpdate {
     id: i64,
     name: Option<String>,
     /// Some(None) clears the link
@@ -59,7 +59,13 @@ struct CheckedUpdate {
 }
 
 impl CheckedUpdate {
-    async fn apply(self, db: &DbContext, user: &User) -> Result<NamedRef, ToolError>
+    /// Marks a model as printed and changes nothing else.
+    pub(super) fn printed(id: i64) -> Self
+    {
+        CheckedUpdate { id, name: None, link: None, description: None, printed: Some(true), favorite: None }
+    }
+
+    pub(super) async fn apply(self, db: &DbContext, user: &User) -> Result<NamedRef, ToolError>
     {
         // edit_model overwrites every field, so fill in the current values. These are read as late as possible, because
         // the user may save something in the app while a call with many models runs

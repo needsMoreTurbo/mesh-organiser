@@ -1,8 +1,5 @@
 //! Writes copies of models into a folder, under names that don't replace anything.
 
-// Until the export tools use this
-#![cfg_attr(not(test), allow(dead_code))]
-
 use std::{
     collections::HashSet,
     io::ErrorKind,

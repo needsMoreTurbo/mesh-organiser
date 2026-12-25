@@ -72,6 +72,9 @@ pub(crate) const TOOL_ACCESS: &[ToolAccess] = &[
     tool("delete_models", McpAccess::Delete),
     tool("ungroup", McpAccess::Delete),
     tool("delete_label", McpAccess::Delete),
+    // Naming a folder needs edit access, which the tool checks itself
+    tool_with("export_models", McpAccess::ReadOnly, Capability::LocalFiles),
+    tool_with("open_in_slicer", McpAccess::Edit, Capability::LocalFiles),
 ];
 
 pub(crate) fn find(name: &str) -> Option<&'static ToolAccess>
@@ -86,7 +89,7 @@ impl ToolAccess {
         match self.capability {
             Some(Capability::LocalFiles) if !capabilities.local_files => {
                 return Err(ToolError::new(format!(
-                    "{} is not available here: this server can't read files on your computer", self.name
+                    "{} is not available here: this server can't work with files or programs on your computer", self.name
                 )));
             }
             Some(Capability::OneTimeLinks) if !capabilities.one_time_links => {

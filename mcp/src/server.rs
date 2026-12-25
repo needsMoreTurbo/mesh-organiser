@@ -38,7 +38,7 @@ impl MeshServer {
     // Each file in tools/ has its own router
     fn all_tools() -> ToolRouter<Self>
     {
-        Self::read_tools() + Self::edit_tools() + Self::delete_tools() + Self::import_tools() + Self::queue_tools()
+        Self::read_tools() + Self::edit_tools() + Self::delete_tools() + Self::import_tools() + Self::queue_tools() + Self::export_tools()
     }
 
     /// Get this once per tool call and don't keep it, as the configuration inside is a snapshot.
@@ -138,7 +138,10 @@ mod tests {
             let access = access::find(&tool.name).unwrap().access;
             let annotations = tool.annotations.unwrap_or_else(|| panic!("{} has no annotations", tool.name));
 
-            assert_eq!(annotations.read_only_hint, Some(access == McpAccess::ReadOnly), "{}", tool.name);
+            // A read-only token may use it, but it writes files
+            let read_only = access == McpAccess::ReadOnly && tool.name != "export_models";
+
+            assert_eq!(annotations.read_only_hint, Some(read_only), "{}", tool.name);
             assert!(annotations.is_destructive() || access != McpAccess::Delete, "{}", tool.name);
         }
     }

@@ -1,10 +1,11 @@
 mod base;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 
 use db::model::Model;
 
 pub use base::*;
 use std::process::Command;
+use strum::IntoEnumIterator;
 
 use crate::{app_state, export_service::export_to_temp_folder, service_error::ServiceError};
 
@@ -18,6 +19,17 @@ mod linux;
 
 #[cfg(target_os = "macos")]
 mod macos;
+
+/// The slicers that can be opened. Unlike `is_installed`, `Custom` only counts when its program exists.
+/// Looking for the others runs programs or reads the registry, which blocks.
+pub fn installed_slicers(custom_slicer_path: &str) -> Vec<Slicer> {
+    Slicer::iter()
+        .filter(|slicer| match slicer {
+            Slicer::Custom => !custom_slicer_path.is_empty() && Path::new(custom_slicer_path).exists(),
+            slicer => slicer.is_installed(),
+        })
+        .collect()
+}
 
 pub fn open_with_paths(program: &str, paths: Vec<PathBuf>) -> Result<(), ServiceError> {
     if paths.len() == 0 {

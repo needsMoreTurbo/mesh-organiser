@@ -1,4 +1,6 @@
-use service::AppState;
+use std::path::PathBuf;
+
+use service::{AppState, ServiceError, slicer_service::Slicer};
 
 /// The application the MCP server runs in.
 pub trait McpHost: Send + Sync + 'static {
@@ -9,6 +11,12 @@ pub trait McpHost: Send + Sync + 'static {
 
     /// Called after a tool changed something in the library of this user.
     fn library_changed(&self, user_id: i64);
+
+    /// Starts a slicer with these files. This blocks, so it is called on one of tokio's blocking threads.
+    fn open_in_slicer(&self, slicer: Slicer, paths: Vec<PathBuf>) -> Result<(), ServiceError>
+    {
+        tokio::runtime::Handle::current().block_on(slicer.open(paths, &self.app_state()))
+    }
 }
 
 #[derive(Clone, Copy, Debug, Default)]

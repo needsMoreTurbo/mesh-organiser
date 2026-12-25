@@ -19,7 +19,10 @@ use schemars::JsonSchema;
 use serde::Serialize;
 use service::{AppState, export_service, threemf_service};
 
-use super::read_types::*;
+use super::{
+    export::{SlicerName, detect_slicers},
+    read_types::*,
+};
 use crate::{
     access::{access_name, caller},
     dto::{GroupSummary, LabelSummary, ModelSummary, NamedRef, ResourceSummary},
@@ -51,6 +54,13 @@ struct LibraryOverview {
     can_import_local_files: bool,
     /// Whether files can be uploaded through a one-time link
     can_create_upload_links: bool,
+    /// The slicer chosen in Settings, which open_in_slicer uses unless told otherwise. It may not be installed.
+    /// Only given where slicers can be opened
+    #[serde(skip_serializing_if = "Option::is_none")]
+    default_slicer: Option<SlicerName>,
+    /// Slicers that open_in_slicer can open. Only given where slicers can be opened
+    #[serde(skip_serializing_if = "Option::is_none")]
+    installed_slicers: Option<Vec<SlicerName>>,
 }
 
 /// Page number and size to use, from what the client asked for.
@@ -129,8 +139,19 @@ impl MeshServer {
     {
         let caller = caller(&context)?;
         let user = &caller.user;
-        let db = self.app_state().db;
+        let app_state = self.app_state();
         let capabilities = self.shared.host.capabilities();
+        let mut default_slicer = None;
+        let mut installed_slicers = None;
+
+        if capabilities.local_files {
+            let configuration = app_state.get_configuration();
+            default_slicer = configuration.slicer.map(SlicerName::from);
+            // The rest of the overview is still worth having when this fails, which is logged
+            installed_slicers = detect_slicers(configuration.custom_slicer_path).await.ok();
+        }
+
+        let db = app_state.db;
         let queue = print_queue_db::get_queue_counts(&db, user).await?;
 
         Ok(Json(LibraryOverview {
@@ -146,6 +167,8 @@ impl MeshServer {
             printing_count: queue.printing,
             can_import_local_files: capabilities.local_files,
             can_create_upload_links: capabilities.one_time_links,
+            default_slicer,
+            installed_slicers,
         }))
     }
 
