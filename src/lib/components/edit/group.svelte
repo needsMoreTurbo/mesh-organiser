@@ -24,7 +24,7 @@
     import { IResourceApi, type ResourceMeta } from "$lib/api/shared/resource_api";
     import { getContainer } from "$lib/api/dependency_injection";
     import { updateSidebarState } from "$lib/sidebar_data.svelte";
-    import { IModelApi } from "$lib/api/shared/model_api";
+    import { IModelApi, updateModel } from "$lib/api/shared/model_api";
     import { IResourceFolderApi } from "$lib/api/shared/resource_folder_api";
     import { onMount } from "svelte";
     import { configurationMeta } from "$lib/configuration.svelte";
@@ -89,7 +89,7 @@
         for (const model of group.models)
         {
             model.link = link;
-            await modelApi.editModel(model);
+            await updateModel(modelApi, model.id, x => { x.link = link; });
         }
     }, 1000);
 

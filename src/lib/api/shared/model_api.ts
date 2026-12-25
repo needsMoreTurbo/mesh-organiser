@@ -103,6 +103,52 @@ export interface IModelApi {
     getModelCount(flags: ModelFlags|null) : Promise<number>;
 }
 
+/**
+ * Changes one model, starting from how it is saved right now. A page can hold an older copy of a model,
+ * so saving that copy would undo changes made elsewhere, such as by Claude or in another window.
+ * Returns what was saved, or null if the model no longer exists.
+ */
+export async function updateModel(modelApi : IModelApi, modelId : number, change : (model : Model) => void) : Promise<Model|null> {
+    const [model] = await modelApi.getModels({ ...defaultModelFilter(), modelIds: [modelId] }, 1, 1);
+
+    if (!model) {
+        return null;
+    }
+
+    change(model);
+    await modelApi.editModel(model);
+    return model;
+}
+
+/** Changes in target only what differs between before and after */
+export function applyModelChanges(target : Model, before : Model, after : Model) {
+    if (before.name !== after.name) {
+        target.name = after.name;
+    }
+
+    if (before.link !== after.link) {
+        target.link = after.link;
+    }
+
+    if (before.description !== after.description) {
+        target.description = after.description;
+    }
+
+    if (before.flags.printed !== after.flags.printed) {
+        target.flags.printed = after.flags.printed;
+    }
+
+    if (before.flags.favorite !== after.flags.favorite) {
+        target.flags.favorite = after.flags.favorite;
+    }
+
+    const has = (labels : LabelMeta[], label : LabelMeta) => labels.some(x => x.id === label.id);
+
+    target.labels = target.labels
+        .filter(x => has(after.labels, x) || !has(before.labels, x))
+        .concat(after.labels.filter(x => !has(before.labels, x) && !has(target.labels, x)));
+}
+
 export async function* modelStream(modelApi : IModelApi, filter : ModelFilter, pageSize: number = 50) : AsyncGenerator<Model[]> {
     let page = 1;
     let prefetchNextTask : Promise<Model[]>|null = null;

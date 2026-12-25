@@ -27,7 +27,7 @@
     import { type GroupMeta, IGroupApi } from "$lib/api/shared/group_api";
     import { ILabelApi, type LabelMeta } from "$lib/api/shared/label_api";
     import { ILocalApi } from "$lib/api/shared/local_api";
-    import { IModelApi, type Model } from "$lib/api/shared/model_api";
+    import { IModelApi, type Model, updateModel } from "$lib/api/shared/model_api";
     import { ISlicerApi } from "$lib/api/shared/slicer_api";
     import { sidebarState, updateSidebarState } from "$lib/sidebar_data.svelte";
     import Boxes from "@lucide/svelte/icons/boxes";
@@ -139,8 +139,7 @@
 
         let promise = (async () => {
             for (const model of affected_models) {
-                // TODO: This might not work in the modern architecture
-                await modelApi.editModel($state.snapshot(model));
+                await updateModel(modelApi, model.id, action);
             }
         })();
 

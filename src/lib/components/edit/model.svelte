@@ -18,7 +18,7 @@
     import { IGroupApi } from "$lib/api/shared/group_api";
     import { ILabelApi } from "$lib/api/shared/label_api";
     import { ILocalApi } from "$lib/api/shared/local_api";
-    import { IModelApi, type Model } from "$lib/api/shared/model_api";
+    import { applyModelChanges, IModelApi, updateModel, type Model } from "$lib/api/shared/model_api";
     import { ISlicerApi } from "$lib/api/shared/slicer_api";
     import { Badge } from "$lib/components/ui/badge/index.js";
     import { AsyncButton } from "$lib/components/ui/button/index.js";
@@ -113,9 +113,17 @@
         });
     })
 
+    // How the model was when it was opened or last saved, to tell what was changed here since
+    let saved : { model: Model };
+
+    $effect.pre(() => {
+        const opened = props.model;
+        untrack(() => { saved = { model: $state.snapshot(opened) as Model }; });
+    });
+
     // The copy is taken when the timer fires, so that it has changes made in the meantime.
     // The model is passed along, so that closing or switching the panel doesn't change which one is saved
-    const save_model_debounced = debounce(async (target: Model) => {
+    const save_model_debounced = debounce(async (target: Model, saved: { model: Model }) => {
         const edited_model = $state.snapshot(target) as Model;
 
         if (!edited_model.name) {
@@ -124,8 +132,21 @@
 
         console.log("Saving model");
         console.log(edited_model);
-        await modelApi.editModel(edited_model);
-        await labelApi.setLabelsOnModel(edited_model.labels, edited_model);
+        const before = saved.model;
+        const current = await updateModel(modelApi, edited_model.id, x => applyModelChanges(x, before, edited_model));
+
+        if (!current) {
+            return;
+        }
+
+        const sameLabels = before.labels.length === edited_model.labels.length
+            && before.labels.every(x => edited_model.labels.some(y => y.id === x.id));
+
+        if (!sameLabels) {
+            await labelApi.setLabelsOnModel(current.labels, current);
+        }
+
+        saved.model = edited_model;
         await updateSidebarState();
     }, 700);
 
@@ -135,7 +156,7 @@
             return;
         }
 
-        save_model_debounced(model);
+        save_model_debounced(model, saved);
     }
 
     async function onDelete() {
