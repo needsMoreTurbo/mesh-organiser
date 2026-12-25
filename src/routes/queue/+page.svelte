@@ -102,7 +102,7 @@
         models = newModels;
         loaded = true;
         loadFailed = false;
-        sidebarState.queueCount = newItems.filter(x => x.status !== "Done").length;
+        sidebarState.queue = newItems.filter(x => x.status !== "Done");
         updateOpened(newModels);
         await tick();
 

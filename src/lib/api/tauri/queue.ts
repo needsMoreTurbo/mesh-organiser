@@ -1,5 +1,5 @@
 import { invoke } from "@tauri-apps/api/core";
-import type { IQueueApi, NewQueueItem, QueueCounts, QueueItem, QueueItemUpdate, QueuePlace, QueueStatus } from "../shared/queue_api";
+import type { IQueueApi, NewQueueItem, QueueItem, QueueItemUpdate, QueuePlace, QueueStatus } from "../shared/queue_api";
 
 export interface RawQueueItem {
     id: number;
@@ -31,10 +31,6 @@ export class QueueApi implements IQueueApi {
     async getQueue(includeFinished: boolean): Promise<QueueItem[]> {
         let raw = await invoke<RawQueueItem[]>("get_queue", { includeFinished });
         return raw.map(item => parseRawQueueItem(item));
-    }
-
-    async getQueueCounts(): Promise<QueueCounts> {
-        return await invoke("get_queue_counts");
     }
 
     async addToQueue(items: NewQueueItem[], place: QueuePlace): Promise<void> {

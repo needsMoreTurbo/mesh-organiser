@@ -81,7 +81,7 @@
             <ContextMenu.Item inset onclick={onOpenInSlicer}><Slice class="size-5 mr-2" /> Open in slicer</ContextMenu.Item>
             <ContextMenu.Item inset onclick={onOpenInFolder}><FolderOpen class="size-5 mr-2" /> Open in folder</ContextMenu.Item>
         {/if}
-        {#if queueApi && sidebarState.queueCount !== null && !configurationMeta.applicationReadOnly && props.models.length > 0}
+        {#if queueApi && sidebarState.queue !== null && !configurationMeta.applicationReadOnly && props.models.length > 0}
             <ContextMenu.Item inset onclick={async () => addModelsToQueue(props.models, queueApi)}><ListPlus class="size-5 mr-2" /> Add to print queue</ContextMenu.Item>
         {/if}
         {#if group}

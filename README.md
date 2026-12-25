@@ -101,7 +101,7 @@ After an assistant changes the library, press **Refresh** on the notice the app 
 
 ### Print queue
 
-The print queue is one list for all your printers. Add models from the app, or let an assistant add, reorder, change and remove items. Finishing an item marks its model as printed.
+The print queue is one list for all your printers. Add models from the app with the right-click menu or the "In print queue" checkbox under Properties, or let an assistant add, reorder, change and remove items. Finishing an item marks its model as printed.
 
 Limits:
 - On a server with several accounts, each account has its own queue, because each has its own library.

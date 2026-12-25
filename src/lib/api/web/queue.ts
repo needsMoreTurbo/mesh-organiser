@@ -1,4 +1,4 @@
-import type { IQueueApi, NewQueueItem, QueueCounts, QueueItem, QueueItemUpdate, QueuePlace } from "../shared/queue_api";
+import type { IQueueApi, NewQueueItem, QueueItem, QueueItemUpdate, QueuePlace } from "../shared/queue_api";
 import { HttpMethod, type IServerRequestApi } from "../shared/server_request_api";
 import { convertNewQueueItemsToRaw, parseRawQueueItem, type RawQueueItem } from "../tauri/queue";
 
@@ -12,10 +12,6 @@ export class WebQueueApi implements IQueueApi {
     async getQueue(includeFinished: boolean): Promise<QueueItem[]> {
         let raw = await this.requestApi.request<RawQueueItem[]>("/queue", HttpMethod.GET, { include_finished: includeFinished });
         return raw.map(item => parseRawQueueItem(item));
-    }
-
-    async getQueueCounts(): Promise<QueueCounts> {
-        return await this.requestApi.request<QueueCounts>("/queue/count", HttpMethod.GET);
     }
 
     async addToQueue(items: NewQueueItem[], place: QueuePlace): Promise<void> {

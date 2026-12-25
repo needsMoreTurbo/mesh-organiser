@@ -45,7 +45,7 @@
     import { configurationMeta } from "$lib/configuration.svelte";
     import ExportModelsButton from "../view/export-models-button.svelte";
     import ListPlus from "@lucide/svelte/icons/list-plus";
-    import { addModelsToQueue, IQueueApi } from "$lib/api/shared/queue_api";
+    import { addModelsToQueue, areQueued, IQueueApi, setQueued } from "$lib/api/shared/queue_api";
 
     interface Function {
         (): void;
@@ -272,7 +272,7 @@
         <CardHeader class="flex flex-row gap-2 space-y-0 h-15">
             <CardTitle class="my-auto h-fit">{countWriter("model", models)}</CardTitle>
             <div class="grow"></div>
-            {#if queueApi && sidebarState.queueCount !== null && !configurationMeta.applicationReadOnly}
+            {#if queueApi && sidebarState.queue !== null && !configurationMeta.applicationReadOnly}
                 <Button class="h-full widthhack" variant="ghost" title="Add to print queue" aria-label="Add to print queue" onclick={() => addModelsToQueue(models, queueApi)}>
                     <ListPlus />
                 </Button>
@@ -355,6 +355,12 @@
                         () => favorited,
                         (val) => setFavoriteFlagOnAllModels(val)
                     } />
+                    {#if queueApi && sidebarState.queue !== null}
+                        <CheckboxWithLabel class="ml-1" label="In print queue" bind:value={
+                            () => areQueued(models),
+                            (val) => setQueued(models, val, queueApi)
+                        } />
+                    {/if}
                 </div>
             {/if}
         </CardContent>

@@ -4,7 +4,7 @@ import { IGroupApi } from "../shared/group_api";
 import { ILabelApi } from "../shared/label_api";
 import { IModelApi } from "../shared/model_api";
 import { IResourceApi } from "../shared/resource_api";
-import { getQueueCount, ISidebarStateApi, type SidebarState } from "../shared/sidebar_state_api";
+import { getUnfinishedQueue, ISidebarStateApi, type SidebarState } from "../shared/sidebar_state_api";
 import { ISlicerApi, type SlicerEntry } from "../shared/slicer_api";
 
 export class TauriSidebarStateApi implements ISidebarStateApi {
@@ -24,7 +24,7 @@ export class TauriSidebarStateApi implements ISidebarStateApi {
             resourceApi.getResources(),
             labelApi.getLabels(true),
             slicerApi ? slicerApi.availableSlicers() : Promise.resolve([] as SlicerEntry[]),
-            getQueueCount(),
+            getUnfinishedQueue(),
         ]);
 
         return {
@@ -36,7 +36,7 @@ export class TauriSidebarStateApi implements ISidebarStateApi {
             labels: results[5],
             availableSlicers: results[6],
             shareCount: 0,
-            queueCount: results[7],
+            queue: results[7],
         };
     }
 }

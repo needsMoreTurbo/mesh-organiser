@@ -53,7 +53,7 @@
     import OpenInSlicerButton from "../view/open-in-slicer-button.svelte";
     import Pin from "@lucide/svelte/icons/pin";
     import ListPlus from "@lucide/svelte/icons/list-plus";
-    import { addModelsToQueue, IQueueApi } from "$lib/api/shared/queue_api";
+    import { addModelsToQueue, areQueued, IQueueApi, setQueued } from "$lib/api/shared/queue_api";
     
     interface Function {
         (): void;
@@ -231,7 +231,7 @@
                 </Toggle>               
 
                 {#if !configurationMeta.applicationReadOnly}
-                    {#if queueApi && sidebarState.queueCount !== null}
+                    {#if queueApi && sidebarState.queue !== null}
                         <Button class="h-full widthhack" variant="ghost" title="Add to print queue" aria-label="Add to print queue" onclick={() => addModelsToQueue([model], queueApi)}>
                             <ListPlus />
                         </Button>
@@ -266,6 +266,14 @@
                                 }>
                                     Favorite
                                 </DropdownMenu.CheckboxItem>
+                                {#if queueApi && sidebarState.queue !== null}
+                                    <DropdownMenu.CheckboxItem bind:checked={
+                                        () => areQueued([model]),
+                                        (val) => { setQueued([model], val, queueApi); }
+                                    }>
+                                        In print queue
+                                    </DropdownMenu.CheckboxItem>
+                                {/if}
                             </DropdownMenu.Group>
                         </DropdownMenu.Content>
                     </DropdownMenu.Root>

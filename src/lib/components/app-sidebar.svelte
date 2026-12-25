@@ -107,12 +107,12 @@
             });
         }
     
-        if (sidebarState.queueCount !== null) {
+        if (sidebarState.queue !== null) {
             base.splice(base.findIndex((entry) => entry.url === "/printed"), 0, {
                 title: "Print Queue",
                 icon: ListOrdered,
                 url: "/queue",
-                count: sidebarState.queueCount,
+                count: sidebarState.queue.length,
             });
         }
 
