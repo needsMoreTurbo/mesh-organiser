@@ -63,12 +63,14 @@ Note: To open 'Open in ...' links from these websites, you need to enable them i
 
 ## AI access (MCP)
 
-AI assistants such as Claude Code can search, label, group and import models using the [Model Context Protocol](https://modelcontextprotocol.io/). The desktop app must be open for this to work. For the server, see [AI access in the web folder](./web/README.md#ai-access-mcp).
+AI assistants such as Claude Code and Claude Desktop can search, label, group, import and export models using the [Model Context Protocol](https://modelcontextprotocol.io/). The desktop app must be open for this to work. For the server, see [AI access in the web folder](./web/README.md#ai-access-mcp).
 
 Setup:
 1. Open **Settings** and tick **Allow AI assistants to connect** in the **AI access (MCP)** card. It is off by default.
 2. Enter a name for the token, choose its access level and click **Create token**.
-3. Run the `claude mcp add ...` command that is shown. It is only shown once, so copy it before you dismiss it.
+3. For Claude Code, run the `claude mcp add ...` command that is shown. For Claude Desktop, open **For Claude Desktop** below it and follow the steps there. The token is only shown once, so copy what you need before you dismiss it.
+
+Claude Desktop connects through [mcp-remote](https://www.npmjs.com/package/mcp-remote), a program by a third party that needs [Node.js](https://nodejs.org). Your token is saved in Claude Desktop's configuration file.
 
 The app listens on `127.0.0.1` only, so only this computer can connect. The default port is 35386 and can be changed in the same card. Requests still need the token, because other programs on your computer can reach localhost.
 
@@ -76,8 +78,8 @@ Access levels:
 
 Level|What the assistant can do
 ---|---
-Read only|Search, view and list models, groups, labels and the print queue, and view thumbnails
-Read + edit (default)|Also change model details, labels and groups, import models, and change the print queue
+Read only|Search, view and list models, groups, labels and the print queue, view thumbnails, and export copies to a temporary folder
+Read + edit (default)|Also change model details, labels and groups, import models, change the print queue, export to a folder you name, and open models in a slicer
 Read, edit + delete|Also delete models and labels, and ungroup models
 
 Tokens:
@@ -89,15 +91,22 @@ Importing:
 - From a URL, only direct links to a model file or a zip. Pages on sites such as Printables or MakerWorld do not work.
 - From a path on your computer: files and folders can be imported. The original files are never moved or deleted.
 
+Exporting:
+- Copies go to a temporary folder, or to a folder you name. Existing files are never overwritten. The app cleans up the temporary folder, so ask for a folder to keep the files.
+- Models open in the slicer chosen in **Settings**, or in another installed one that you name.
+- With **Label exported models as printed** on, exported and opened models are marked as printed, unless the token is read only.
+
 Example prompts:
 - `Label my unlabelled models by what they look like`
 - `Group the models that have no group by subject`
 - `Import the STL files in ~/Downloads/benchy and put them in a group called Boats`
 - `Write a short description for each model that has none, based on its thumbnail`
+- `Open my benchy in OrcaSlicer`
+- `Export everything labelled Gifts to ~/Prints`
 - `Queue three of the cable clips and put them first`
 - `The benchy is done, start the next one`
 
-After an assistant changes the library, press **Refresh** on the notice the app shows before you edit the same model. Otherwise your edit saves the old version and overwrites the assistant's changes.
+After an assistant changes the library, press **Refresh** on the notice the app shows to see the changes.
 
 ### Print queue
 

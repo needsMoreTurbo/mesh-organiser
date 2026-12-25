@@ -84,20 +84,23 @@ After booting the server, in your data folder will be a config.json. This file a
 
 ## AI access (MCP)
 
-AI assistants such as Claude Code can connect to the server to search, label, group and import models. Access levels, what the assistant can do and the import rules are the same as in the [desktop section](../README.md#ai-access-mcp).
+AI assistants such as Claude Code and Claude Desktop can connect to the server to search, label, group, import and download models. Access levels, what the assistant can do and the import rules are the same as in the [desktop section](../README.md#ai-access-mcp).
 
 AI access is on by default, but nobody can connect until a user creates a token. Use a named account for this, because the local account cannot create tokens.
 
 1. Open **Settings**, find **AI access (MCP)**, enter a name and choose the access level. Click **Create token**.
 2. Copy the `claude mcp add ...` command shown. The token is only shown once.
-3. Run the command where Claude Code runs.
+3. Run the command where Claude Code runs. For Claude Desktop, follow the steps under **For Claude Desktop** instead.
 
 Tokens are sent with every request, so serve the server over HTTPS. Changing a password does not revoke tokens, so revoke them in **Settings** when needed.
 
 Your reverse proxy must:
 - pass `/mcp` through to the server
 - allow large request bodies on `/mcp/upload/`, because upload links accept model files of up to 2 GiB
+- pass `/mcp/download/` through, without buffering large responses to disk if it can be avoided
 
 For files on the assistant's computer, the server gives a one-time upload link that is valid for 10 minutes. The assistant sends the file with `curl`.
 
-If the proxy does not pass the right host or protocol, set `PUBLIC_URL`. It fixes the address shown in Settings and the upload links.
+To get models out, the server gives a one-time download link, also valid for 10 minutes. The assistant saves the file with `curl` and can then open it in the slicer on your computer. Several models arrive as one zip. Claude Desktop may not be able to run `curl`; open the link in your browser then.
+
+If the proxy does not pass the right host or protocol, set `PUBLIC_URL`. It fixes the address shown in Settings and the one-time links.
