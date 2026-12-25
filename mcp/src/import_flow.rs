@@ -122,6 +122,24 @@ pub(crate) struct ImportOptions {
     pub busy_timeout: Duration,
 }
 
+/// On Windows, only opening such a path already sends the user's login to the other computer, which can be anywhere.
+/// Someone could have an assistant do that with a text it reads.
+pub(crate) fn check_not_on_network(path: &str) -> Result<(), ToolError>
+{
+    if cfg!(windows) && is_network_path(path) {
+        return Err(ToolError::new("Paths on another computer can't be used directly. Use a mapped drive with a letter instead"));
+    }
+
+    Ok(())
+}
+
+/// Also true for the special `\\?\` and `\\.\` paths of Windows, which can lead to other computers too.
+fn is_network_path(path: &str) -> bool
+{
+    let is_slash = |c: char| c == '/' || c == '\\';
+    path.starts_with(is_slash) && path[1..].starts_with(is_slash)
+}
+
 /// The web server regularly deletes older folders that start with "meshorganiser_". A slow upload may still need this one,
 /// which is deleted when it is dropped.
 pub(crate) fn temp_folder() -> Result<TempDir, ImportError>
@@ -540,4 +558,21 @@ fn damaged_zip() -> ImportError
 fn unreadable_name(path: &Path) -> ImportError
 {
     ImportError::refused(format!("The name \"{}\" has characters that can't be read. Rename it first", shorten(&file_name(path))))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn network_paths_are_recognised()
+    {
+        for path in [r"\\host\share", "//host/share", r"\/host\share", r"\\?\UNC\host\share", r"\\.\pipe\x"] {
+            assert!(is_network_path(path), "{path}");
+        }
+
+        for path in [r"C:\Prints", "C:/Prints", "/home/me", r"\Prints", "", "é"] {
+            assert!(!is_network_path(path), "{path}");
+        }
+    }
 }

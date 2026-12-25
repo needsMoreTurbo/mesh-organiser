@@ -89,10 +89,10 @@ Tokens:
 
 Importing:
 - From a URL, only direct links to a model file or a zip. Pages on sites such as Printables or MakerWorld do not work.
-- From a path on your computer: files and folders can be imported. The original files are never moved or deleted.
+- From a path on your computer: files and folders can be imported. The original files are never moved or deleted. On Windows, a folder on another computer needs a drive letter.
 
 Exporting:
-- Copies go to a temporary folder, or to a folder you name. Existing files are never overwritten. The app cleans up the temporary folder, so ask for a folder to keep the files.
+- Copies go to a temporary folder, or to a folder you name. Existing files are never overwritten. On Windows, a folder on another computer needs a drive letter. The app cleans up the temporary folder, so ask for a folder to keep the files.
 - Models open in the slicer chosen in **Settings**, or in another installed one that you name.
 - With **Label exported models as printed** on, exported and opened models are marked as printed, unless the token is read only.
 

@@ -98,6 +98,7 @@ Your reverse proxy must:
 - pass `/mcp` through to the server
 - allow large request bodies on `/mcp/upload/`, because upload links accept model files of up to 2 GiB
 - pass `/mcp/download/` through, without buffering large responses to disk if it can be avoided
+- use HTTP/1.1 towards the server (`proxy_http_version 1.1;` in nginx), so that a zip that breaks off halfway isn't taken for a complete one
 
 For files on the assistant's computer, the server gives a one-time upload link that is valid for 10 minutes. The assistant sends the file with `curl`.
 

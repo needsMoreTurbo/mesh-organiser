@@ -25,6 +25,7 @@ use crate::{
     dto::NamedRef,
     error::ToolError,
     export_flow::{ExportedModel, FailedExport, export_to_folder},
+    import_flow::check_not_on_network,
     server::MeshServer,
 };
 
@@ -227,6 +228,7 @@ fn library_folders(app_state: &AppState) -> Vec<PathBuf>
 /// Checks the folder the user named, and creates it if it is new. Nothing is created when it is refused.
 fn prepare_folder(folder: &str, app_state: &AppState) -> Result<PathBuf, ToolError>
 {
+    check_not_on_network(folder)?;
     let folder = PathBuf::from(folder);
 
     if !folder.is_absolute() {

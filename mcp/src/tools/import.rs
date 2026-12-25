@@ -12,7 +12,7 @@ use service::{
 use crate::{
     access::caller,
     error::ToolError,
-    import_flow::{ImportOptions, ImportSummary, import_paths, temp_folder},
+    import_flow::{ImportOptions, ImportSummary, check_not_on_network, import_paths, temp_folder},
     server::MeshServer,
     tickets::{MAX_UPLOAD_GIB, Purpose, TICKET_LIFETIME, UPLOAD_PATH, get_token_ids},
 };
@@ -111,6 +111,7 @@ Returns the ids of the models, also of those that were in the library already",
     ) -> Result<Json<ImportSummary>, ToolError>
     {
         let caller = caller(&context)?;
+        check_not_on_network(&params.path)?;
         let path = PathBuf::from(&params.path);
 
         if !path.is_absolute() {
