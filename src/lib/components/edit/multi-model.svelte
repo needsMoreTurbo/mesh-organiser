@@ -27,8 +27,9 @@
     import { type GroupMeta, IGroupApi } from "$lib/api/shared/group_api";
     import { ILabelApi, type LabelMeta } from "$lib/api/shared/label_api";
     import { ILocalApi } from "$lib/api/shared/local_api";
-    import { IModelApi, type Model, updateModel } from "$lib/api/shared/model_api";
+    import { IModelApi, type Model } from "$lib/api/shared/model_api";
     import { ISlicerApi } from "$lib/api/shared/slicer_api";
+    import { saveModelEdit } from "$lib/model_edits";
     import { sidebarState, updateSidebarState } from "$lib/sidebar_data.svelte";
     import Boxes from "@lucide/svelte/icons/boxes";
     import Component from "@lucide/svelte/icons/component";
@@ -121,25 +122,25 @@
 
     async function setPrintedFlagOnAllModels(printed: boolean) 
     {
-        await setFlagOnAllModels((x) => (x.flags.printed = printed), printed);
+        await setFlagOnAllModels("printed", printed);
     }
 
     async function setFavoriteFlagOnAllModels(favorite: boolean) 
     {
-        await setFlagOnAllModels((x) => (x.flags.favorite = favorite), favorite);
+        await setFlagOnAllModels("favorite", favorite);
     }
 
     // TODO: this is terribly inefficient
-    async function setFlagOnAllModels(action : (m : Model) => void, set : boolean)
+    async function setFlagOnAllModels(flag : "printed" | "favorite", set : boolean)
     {
         const set_or_unset = set ? "Set" : "Unset";
         const affected_models = models;
 
-        affected_models.forEach(action);
+        affected_models.forEach(x => x.flags[flag] = set);
 
         let promise = (async () => {
             for (const model of affected_models) {
-                await updateModel(modelApi, model.id, action);
+                await saveModelEdit(modelApi, labelApi, model.id, { [flag]: set });
             }
         })();
 

@@ -2,7 +2,7 @@ use crate::ASYNC_MULT;
 use crate::util::cleanse_evil_from_name;
 use crate::service_error::ServiceError;
 use async_zip::{Compression, ZipEntryBuilder};
-use async_zip::tokio::read::seek::ZipFileReader;
+use async_zip::{error::ZipError, tokio::read::seek::ZipFileReader};
 use async_zip::tokio::write::ZipFileWriter;
 use db::blob_db;
 use db::model::{Blob, Model};
@@ -247,6 +247,15 @@ pub async fn get_path_from_model(
         let mut dst_file = File::create(&dst_file_path).await?;
 
         tokio::io::copy(&mut file_compat, &mut dst_file).await?;
+        let mut file = file_compat.into_inner();
+
+        if file.compute_hash() != file.entry().crc32() {
+            drop(dst_file);
+            tokio::fs::remove_file(&dst_file_path).await?;
+            eprintln!("The stored file of model {} is damaged, so it was not exported", model.id);
+            return Err(ZipError::CRC32CheckError.into());
+        }
+
         Ok(dst_file_path)
     } else if !lazy {
         tokio::fs::copy(&src_file_path, &dst_file_path).await?;

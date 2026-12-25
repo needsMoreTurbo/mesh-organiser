@@ -15,7 +15,7 @@ use crate::{AppState, ServiceError, cleanse_evil_from_name, export_service, impo
 
 // A small 3mf can unpack to more than fits in memory
 const MAX_CONFIG_BYTES: u64 = 32 * 1024 * 1024;
-const MAX_MODEL_BYTES: u64 = 1024 * 1024 * 1024;
+const MAX_UNPACKED_BYTES: u64 = 1024 * 1024 * 1024;
 
 #[derive(Deserialize)]
 pub struct ProjectSettingsConfig {
@@ -199,16 +199,13 @@ pub async fn extract_metadata(model : &Model, app_state: &AppState) -> Result<Th
 }
 
 // Reading the models needs several times their unpacked size in memory
-async fn check_size_of_models(threemf_path: PathBuf, max_bytes: u64) -> Result<(), ServiceError> {
+// All files count, because the library that reads the models can see other names than this one does.
+async fn check_unpacked_size(threemf_path: PathBuf, max_bytes: u64) -> Result<(), ServiceError> {
     let mut zip = open_zip(threemf_path).await?;
     let mut bytes_left = max_bytes;
     let mut buffer = vec![0; 64 * 1024];
 
     for i in 0..zip.file().entries().len() {
-        if !zip.file().entries()[i].filename().as_str().is_ok_and(|name| name.ends_with(".model")) {
-            continue;
-        }
-
         let mut file = zip.reader_with_entry(i).await?;
 
         // The size in the zip can be a lie, so this counts what is really read
@@ -220,7 +217,7 @@ async fn check_size_of_models(threemf_path: PathBuf, max_bytes: u64) -> Result<(
             }
 
             if length > bytes_left {
-                return Err(ServiceError::InternalError("The models in this 3MF file are too large".to_string()));
+                return Err(ServiceError::InternalError("This 3MF file is too large".to_string()));
             }
 
             bytes_left -= length;
@@ -315,7 +312,7 @@ pub async fn extract_models(model : &Model, user: &User, app_state: &AppState) -
 
     {
         let temp_dir = temp_dir.clone();
-        check_size_of_models(theemf_path.clone(), MAX_MODEL_BYTES).await?;
+        check_unpacked_size(theemf_path.clone(), MAX_UNPACKED_BYTES).await?;
         let names_map = fetch_model_settings_config_from_3mf(theemf_path.clone()).await.unwrap_or_default();
 
         tokio::task::spawn_blocking(move || {
@@ -393,10 +390,20 @@ mod tests {
             writer.close().await.unwrap();
             std::fs::write(&path, bytes).unwrap();
 
-            check_size_of_models(path.clone(), MODEL.len() as u64).await.unwrap();
-            let error = check_size_of_models(path.clone(), MODEL.len() as u64 - 1).await.unwrap_err();
+            check_unpacked_size(path.clone(), MODEL.len() as u64).await.unwrap();
+            let error = check_unpacked_size(path.clone(), MODEL.len() as u64 - 1).await.unwrap_err();
             assert!(matches!(&error, ServiceError::InternalError(message) if message.contains("too large")), "{:?}", error);
         });
+
+        // A name that isn't UTF-8 counts too
+        let mut bytes = std::fs::read(&path).unwrap();
+        let name = b"3D/3dmodel.model";
+        let names: Vec<_> = (0..bytes.len() - name.len()).filter(|i| bytes[*i..].starts_with(name)).collect();
+        names.iter().for_each(|i| bytes[*i] = 0x80);
+        assert_eq!(names.len(), 2);
+        let other = dir.join("other.3mf");
+        std::fs::write(&other, bytes).unwrap();
+        assert!(runtime.block_on(check_unpacked_size(other, MODEL.len() as u64 - 1)).is_err());
 
         let escaping = dir.join("escaped").to_str().unwrap().to_string();
         extract_models_inner(path.clone(), &output, IndexMap::from([(1, escaping), (2, "../escaped".to_string())])).unwrap();

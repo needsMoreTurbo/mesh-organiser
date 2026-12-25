@@ -44,7 +44,7 @@ pub(crate) const MAX_UPLOAD_GIB: usize = 2;
 const MAX_UPLOAD_BYTES: usize = MAX_UPLOAD_GIB * 1024 * 1024 * 1024;
 const MAX_UPLOAD_FILES: usize = 100;
 /// How long an upload may send nothing at all
-const IDLE_TIMEOUT: Duration = Duration::from_secs(60);
+pub(crate) const IDLE_TIMEOUT: Duration = Duration::from_secs(60);
 const TOTAL_TIMEOUT: Duration = Duration::from_secs(30 * 60);
 /// Longer than for the tools, because the uploaded files are lost when this runs out
 const BUSY_TIMEOUT: Duration = Duration::from_secs(10 * 60);

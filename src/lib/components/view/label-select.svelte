@@ -24,8 +24,8 @@
         }
 
         const newLabel = await labelApi.addLabel(name, color);
-        value.push(newLabel);
         availableLabels.push(newLabel);
+        value = [...value, newLabel];
         onchange();
     }
 </script>

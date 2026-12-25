@@ -16,9 +16,9 @@
     import { goto } from "$app/navigation";
     import { getContainer } from "$lib/api/dependency_injection";
     import { IGroupApi } from "$lib/api/shared/group_api";
-    import { ILabelApi } from "$lib/api/shared/label_api";
+    import { ILabelApi, type LabelMeta } from "$lib/api/shared/label_api";
     import { ILocalApi } from "$lib/api/shared/local_api";
-    import { applyModelChanges, IModelApi, updateModel, type Model } from "$lib/api/shared/model_api";
+    import { IModelApi, type Model } from "$lib/api/shared/model_api";
     import { ISlicerApi } from "$lib/api/shared/slicer_api";
     import { Badge } from "$lib/components/ui/badge/index.js";
     import { AsyncButton } from "$lib/components/ui/button/index.js";
@@ -31,8 +31,9 @@
     import ModelImg from "$lib/components/view/model-img.svelte";
     import ThreeCanvas from "$lib/components/view/three-d-canvas.svelte";
     import { configuration, configurationMeta } from "$lib/configuration.svelte";
+    import { saveModelEditSoon, type ModelEdit } from "$lib/model_edits";
     import { sidebarState, updateSidebarState } from "$lib/sidebar_data.svelte";
-    import { debounce, fileTypeToColor, fileTypeToDisplayName, isModelPreviewable, loadModelAutomatically, nameCollectionOfModels, toReadableSize } from "$lib/utils";
+    import { fileTypeToColor, fileTypeToDisplayName, isModelPreviewable, loadModelAutomatically, nameCollectionOfModels, toReadableSize } from "$lib/utils";
     import Box from "@lucide/svelte/icons/box";
     import Edit from "@lucide/svelte/icons/edit";
     import Ellipsis from "@lucide/svelte/icons/ellipsis";
@@ -113,50 +114,20 @@
         });
     })
 
-    // How the model was when it was opened or last saved, to tell what was changed here since
-    let saved : { model: Model };
-
-    $effect.pre(() => {
-        const opened = props.model;
-        untrack(() => { saved = { model: $state.snapshot(opened) as Model }; });
-    });
-
-    // The copy is taken when the timer fires, so that it has changes made in the meantime.
-    // The model is passed along, so that closing or switching the panel doesn't change which one is saved
-    const save_model_debounced = debounce(async (target: Model, saved: { model: Model }) => {
-        const edited_model = $state.snapshot(target) as Model;
-
-        if (!edited_model.name) {
-            return;
-        }
-
-        console.log("Saving model");
-        console.log(edited_model);
-        const before = saved.model;
-        const current = await updateModel(modelApi, edited_model.id, x => applyModelChanges(x, before, edited_model));
-
-        if (!current) {
-            return;
-        }
-
-        const sameLabels = before.labels.length === edited_model.labels.length
-            && before.labels.every(x => edited_model.labels.some(y => y.id === x.id));
-
-        if (!sameLabels) {
-            await labelApi.setLabelsOnModel(current.labels, current);
-        }
-
-        saved.model = edited_model;
-        await updateSidebarState();
-    }, 700);
-
-    async function onUpdateModel()
+    function onEdit(edit: ModelEdit)
     {
-        if (!model.name) {
-            return;
-        }
+        saveModelEditSoon(modelApi, labelApi, model, edit, updateSidebarState);
+    }
 
-        save_model_debounced(model, saved);
+    function setLabels(labels: LabelMeta[])
+    {
+        const changed = [
+            ...model.labels.filter(x => !labels.some(y => y.id === x.id)).map(label => ({ label, applied: false })),
+            ...labels.filter(x => !model.labels.some(y => y.id === x.id)).map(label => ({ label, applied: true })),
+        ];
+
+        model.labels = labels;
+        onEdit({ labels: new Map(changed.map(x => [x.label.id, $state.snapshot(x)])) });
     }
 
     async function onDelete() {
@@ -170,7 +141,7 @@
     {
         if (configuration.label_exported_model_as_printed && !model.flags.printed) {
             model.flags.printed = true;
-            await onUpdateModel();
+            onEdit({ printed: true });
         }
     }
 
@@ -182,7 +153,7 @@
 
         if (configuration.label_exported_model_as_printed && !model.flags.printed) {
             model.flags.printed = true;
-            await onUpdateModel();
+            onEdit({ printed: true });
         }
 
         await localApi.openInFolder([model], false);
@@ -277,13 +248,13 @@
                                 <DropdownMenu.Separator />
                                 <DropdownMenu.CheckboxItem bind:checked={
                                     () => model.flags.printed,
-                                    (val) => { model.flags.printed = val; onUpdateModel();}
+                                    (val) => { model.flags.printed = val; onEdit({ printed: val });}
                                 }>
                                     Printed
                                 </DropdownMenu.CheckboxItem>
                                 <DropdownMenu.CheckboxItem bind:checked={
                                     () => model.flags.favorite,
-                                    (val) => { model.flags.favorite = val; onUpdateModel(); }
+                                    (val) => { model.flags.favorite = val; onEdit({ favorite: val }); }
                                 }>
                                     Favorite
                                 </DropdownMenu.CheckboxItem>
@@ -454,7 +425,7 @@
                 id="name"
                 placeholder="Name of the model"
                 bind:value={model.name}
-                oninput={onUpdateModel}
+                oninput={(e) => onEdit({ name: e.currentTarget.value })}
             />
         </div>
         <div class="flex flex-col space-y-1.5">
@@ -466,7 +437,7 @@
                     id="link"
                     placeholder="Where did this model come from?"
                     bind:value={model.link}
-                    oninput={onUpdateModel}
+                    oninput={(e) => onEdit({ link: e.currentTarget.value })}
                 />
 
                 <LinkButton link={model.link} />
@@ -475,7 +446,7 @@
 
         <div class="flex flex-col space-y-1.5">
             <Label>Labels</Label>
-            <LabelSelect onchange={onUpdateModel} availableLabels={availableLabels} bind:value={model.labels} />
+            <LabelSelect availableLabels={availableLabels} bind:value={() => model.labels, setLabels} />
         </div>
         <div class="flex flex-col space-y-1.5">
             <Label for="description">Description</Label>
@@ -483,7 +454,7 @@
                 id="description"
                 placeholder="Description of the model"
                 bind:value={model.description}
-                oninput={onUpdateModel} />
+                oninput={(e) => onEdit({ description: e.currentTarget.value })} />
         </div>
     </div>
 {/snippet}

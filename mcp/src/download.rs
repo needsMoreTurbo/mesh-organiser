@@ -1,14 +1,16 @@
 //! The route for downloads through one-time links.
 //!
-//! Files go from the disk into the response in small pieces, which are only made when the client takes them. Everything
-//! happens inside the response body, so nothing is left running once the client disconnects.
+//! Files go from the disk into the response in small pieces, which are only made when the client takes them. This stops
+//! when the client disconnects, or takes nothing for a while.
 
 use std::{
     collections::{HashMap, HashSet},
     fmt::Debug,
     io,
     path::PathBuf,
+    pin::Pin,
     sync::{Arc, Mutex},
+    task::{Context, Poll, ready},
 };
 
 use async_zip::{
@@ -22,7 +24,7 @@ use axum::{
     extract::{self, State},
     http::{
         StatusCode,
-        header::{ALLOW, CACHE_CONTROL, CONTENT_DISPOSITION, CONTENT_TYPE, X_CONTENT_TYPE_OPTIONS},
+        header::{ALLOW, CACHE_CONTROL, CONTENT_DISPOSITION, CONTENT_LENGTH, CONTENT_TYPE, X_CONTENT_TYPE_OPTIONS},
     },
     response::{IntoResponse, Response},
     routing::get,
@@ -36,7 +38,8 @@ use serde_json::json;
 use service::{AppState, ServiceError, export_service::get_model_path_for_blob, open_zip};
 use tokio::{
     fs::File,
-    io::{AsyncRead, AsyncReadExt, AsyncWrite, AsyncWriteExt, BufReader, DuplexStream},
+    io::{AsyncReadExt, AsyncWrite, AsyncWriteExt, BufReader, DuplexStream},
+    time::{Sleep, sleep},
 };
 use tokio_util::{
     compat::{Compat, FuturesAsyncReadCompatExt, FuturesAsyncWriteCompatExt},
@@ -46,7 +49,7 @@ use tokio_util::{
 use crate::{
     Shared,
     export_flow::unique_names,
-    tickets::{LINK_IS_GONE, Purpose, get_owner},
+    tickets::{IDLE_TIMEOUT, LINK_IS_GONE, Purpose, get_owner},
 };
 
 pub(crate) const DOWNLOAD_PATH: &str = "/mcp/download";
@@ -210,8 +213,19 @@ async fn download(
         (X_CONTENT_TYPE_OPTIONS, String::from("nosniff")),
     ];
 
-    // There is no Content-Length: a damaged file is only noticed at its end, when the client would already be satisfied
-    Ok((headers, into_body(content, slot)).into_response())
+    // Lets the client see that a file is incomplete, also when a proxy hides that the connection broke off.
+    // The size of a zip isn't known yet, but a zip that is cut off can't be opened
+    let length = match &content {
+        Content::Single { source, .. } => Some([(CONTENT_LENGTH, source.length())]),
+        Content::Zip { .. } => None,
+    };
+
+    let body = into_body(content, slot);
+
+    Ok(match length {
+        Some(length) => (headers, length, body).into_response(),
+        None => (headers, body).into_response(),
+    })
 }
 
 /// The models of the link that still exist, in the order of the link. Never empty.
@@ -283,18 +297,53 @@ async fn zip_content(app_state: &AppState, models: Vec<Model>, model_ids: &[i64]
 fn into_body(content: Content, slot: DownloadSlot) -> Body
 {
     let (writer, reader) = tokio::io::duplex(BUFFER_BYTES);
-    let written = write_content(content, writer).into_stream().filter_map(async |result| result.err().map(Err));
+
+    // Not a part of the body, because that is not asked for anything while the client takes nothing
+    let task = tokio::spawn(async move {
+        let _slot = slot;
+        write_content(content, IdleLimit { writer, timer: None }).await
+    });
+
+    let result = task.map(|result| result.unwrap_or_else(|error| Err(io::Error::other(error))));
+    let error = result.into_stream().filter_map(async |result| result.err().map(Err));
 
     // This only ends after both parts have, so an error always gets through. It makes the server close the connection
     // without the normal end of the response, by which the client knows that something is missing
-    let stream = stream::select(ReaderStream::with_capacity(reader, BUFFER_BYTES), written.boxed());
-
-    Body::from_stream(stream.inspect(move |_| {
-        let _until_the_body_is_dropped = &slot;
-    }))
+    Body::from_stream(stream::select(ReaderStream::with_capacity(reader, BUFFER_BYTES), error.boxed()))
 }
 
-async fn write_content(content: Content, mut writer: DuplexStream) -> io::Result<()>
+/// Fails when the client takes nothing for too long, so that it doesn't keep the file open and the slot taken.
+struct IdleLimit {
+    writer: DuplexStream,
+    /// Runs while waiting for the client
+    timer: Option<Pin<Box<Sleep>>>,
+}
+
+impl AsyncWrite for IdleLimit {
+    fn poll_write(mut self: Pin<&mut Self>, context: &mut Context<'_>, bytes: &[u8]) -> Poll<io::Result<usize>>
+    {
+        if let Poll::Ready(result) = Pin::new(&mut self.writer).poll_write(context, bytes) {
+            self.timer = None;
+            return Poll::Ready(result);
+        }
+
+        ready!(self.timer.get_or_insert_with(|| Box::pin(sleep(IDLE_TIMEOUT))).as_mut().poll(context));
+        Poll::Ready(Err(io::Error::new(io::ErrorKind::TimedOut, "the client stopped downloading")))
+    }
+
+    // These never wait for the client
+    fn poll_flush(mut self: Pin<&mut Self>, context: &mut Context<'_>) -> Poll<io::Result<()>>
+    {
+        Pin::new(&mut self.writer).poll_flush(context)
+    }
+
+    fn poll_shutdown(mut self: Pin<&mut Self>, context: &mut Context<'_>) -> Poll<io::Result<()>>
+    {
+        Pin::new(&mut self.writer).poll_shutdown(context)
+    }
+}
+
+async fn write_content(content: Content, mut writer: IdleLimit) -> io::Result<()>
 {
     match content {
         Content::Single { id, source } => source.copy_to(&mut writer).await.map_err(|error| failed(id, error)),
@@ -302,7 +351,7 @@ async fn write_content(content: Content, mut writer: DuplexStream) -> io::Result
     }
 }
 
-async fn write_zip(files: Vec<ZippedFile>, not_included: Vec<String>, writer: DuplexStream) -> io::Result<()>
+async fn write_zip(files: Vec<ZippedFile>, not_included: Vec<String>, writer: IdleLimit) -> io::Result<()>
 {
     let mut zip = ZipFileWriter::with_tokio(writer);
     let entry = |name: String| ZipEntryBuilder::new(name.into(), Compression::Deflate).unix_permissions(0o644);
@@ -352,49 +401,92 @@ impl SourcePath {
 
 /// An open file of a model. The library keeps some types in a zip file of their own, which users never see.
 enum Source {
-    Plain(File),
-    Zipped { entry: Compat<ZipEntryReader<'static, BufReader<File>, WithoutEntry>>, crc32: u32 },
+    Plain { file: File, length: u64 },
+    Zipped { entry: Compat<ZipEntryReader<'static, BufReader<File>, WithoutEntry>>, length: u64, crc32: u32 },
 }
 
 impl Source {
     async fn open(source: &SourcePath) -> Result<Self, ServiceError>
     {
         if !source.is_zipped {
-            return Ok(Source::Plain(File::open(&source.path).await?));
+            let file = File::open(&source.path).await?;
+            let length = file.metadata().await?.len();
+            return Ok(Source::Plain { file, length });
         }
 
         let zip = open_zip(&source.path).await?;
-        let crc32 = zip.file().entries().first().map(|entry| entry.crc32()).unwrap_or_default();
+        let (length, crc32) =
+            zip.file().entries().first().map(|entry| (entry.uncompressed_size(), entry.crc32())).unwrap_or_default();
 
-        Ok(Source::Zipped { entry: zip.into_entry(0).await?.compat(), crc32 })
+        Ok(Source::Zipped { entry: zip.into_entry(0).await?.compat(), length, crc32 })
     }
 
-    async fn copy_to(self, writer: &mut (impl AsyncWrite + Unpin)) -> io::Result<()>
+    fn length(&self) -> u64
     {
         match self {
-            Source::Plain(mut file) => copy(&mut file, writer).await?,
-            Source::Zipped { mut entry, crc32 } => {
-                copy(&mut entry, writer).await?;
+            Source::Plain { length, .. } | Source::Zipped { length, .. } => *length,
+        }
+    }
 
-                if entry.get_mut().compute_hash() != crc32 {
-                    return Err(io::Error::other("the stored file is damaged"));
-                }
+    /// Unlike `tokio::io::copy`, this doesn't flush whenever it waits for the disk, which would make zip files larger.
+    /// The last piece is only written once the file turns out to be undamaged, so a damaged one is never complete.
+    async fn copy_to(mut self, writer: &mut (impl AsyncWrite + Unpin)) -> io::Result<()>
+    {
+        let mut buffer = vec![0; BUFFER_BYTES];
+        let mut last = Vec::new();
+        let mut total = 0;
+
+        loop {
+            let count = match &mut self {
+                Source::Plain { file, .. } => file.read(&mut buffer).await?,
+                Source::Zipped { entry, .. } => entry.read(&mut buffer).await?,
+            };
+
+            if count == 0 {
+                break;
             }
+
+            writer.write_all(&last).await?;
+            last.clear();
+            last.extend_from_slice(&buffer[..count]);
+            total += count as u64;
         }
 
-        Ok(())
+        let intact = total == self.length()
+            && match &mut self {
+                Source::Plain { .. } => true,
+                Source::Zipped { entry, crc32, .. } => entry.get_mut().compute_hash() == *crc32,
+            };
+
+        if !intact {
+            return Err(io::Error::other("the stored file is damaged"));
+        }
+
+        writer.write_all(&last).await
     }
 }
 
-/// Unlike the one of tokio, this doesn't flush whenever it waits for the disk, which would make zip files larger.
-async fn copy(reader: &mut (impl AsyncRead + Unpin), writer: &mut (impl AsyncWrite + Unpin)) -> io::Result<()>
-{
-    let mut buffer = vec![0; BUFFER_BYTES];
+#[cfg(test)]
+mod tests {
+    use super::*;
 
-    loop {
-        match reader.read(&mut buffer).await? {
-            0 => return Ok(()),
-            length => writer.write_all(&buffer[..length]).await?,
-        }
+    #[tokio::test(start_paused = true)]
+    async fn stalled_download_ends_and_a_slow_one_does_not()
+    {
+        let (writer, mut reader) = tokio::io::duplex(4);
+        let mut writer = IdleLimit { writer, timer: None };
+        writer.write_all(b"full").await.unwrap();
+
+        let slow = async {
+            for _ in 0..5 {
+                sleep(IDLE_TIMEOUT * 3 / 4).await;
+                reader.read_exact(&mut [0; 4]).await.unwrap();
+            }
+        };
+        let (_, result) = tokio::join!(slow, writer.write_all(&[0; 20]));
+        result.unwrap();
+
+        let error = writer.write_all(b"more").await.unwrap_err();
+        assert_eq!(error.kind(), io::ErrorKind::TimedOut);
     }
 }

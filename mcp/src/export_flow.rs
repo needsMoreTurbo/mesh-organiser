@@ -334,6 +334,24 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn altered_file_is_not_exported()
+    {
+        let library = Library::new().await;
+        let models = [library.add("altered", "first").await];
+        let path = get_model_path_for_blob(&models[0].blob, &library.state);
+        let mut contents = std::fs::read(&path).unwrap();
+        // The checksum of the unpacked file
+        let directory = contents.windows(4).rposition(|bytes| bytes == b"PK\x01\x02").unwrap();
+        contents[directory + 16] ^= 1;
+        std::fs::write(&path, contents).unwrap();
+
+        let (exported, failed) = export_to_folder(&library.state, &models, &library.out).await;
+
+        assert!(exported.is_empty() && library.files().is_empty());
+        assert_eq!(failed.len(), 1);
+    }
+
+    #[tokio::test]
     async fn odd_names_become_safe()
     {
         let library = Library::new().await;

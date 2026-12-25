@@ -23,8 +23,10 @@
     import { type Group, IGroupApi } from "$lib/api/shared/group_api";
     import { IResourceApi, type ResourceMeta } from "$lib/api/shared/resource_api";
     import { getContainer } from "$lib/api/dependency_injection";
+    import { ILabelApi } from "$lib/api/shared/label_api";
+    import { saveModelEdit } from "$lib/model_edits";
     import { updateSidebarState } from "$lib/sidebar_data.svelte";
-    import { IModelApi, updateModel } from "$lib/api/shared/model_api";
+    import { IModelApi } from "$lib/api/shared/model_api";
     import { IResourceFolderApi } from "$lib/api/shared/resource_folder_api";
     import { onMount } from "svelte";
     import { configurationMeta } from "$lib/configuration.svelte";
@@ -56,6 +58,7 @@
     let availableResources = $state<ResourceMeta[]>([]);
     const groupApi = getContainer().require<IGroupApi>(IGroupApi);
     const modelApi = getContainer().require<IModelApi>(IModelApi);
+    const labelApi = getContainer().require<ILabelApi>(ILabelApi);
     const resourceApi = getContainer().require<IResourceApi>(IResourceApi);
     const resourceFolderApi = getContainer().optional<IResourceFolderApi>(IResourceFolderApi);
 
@@ -89,7 +92,7 @@
         for (const model of group.models)
         {
             model.link = link;
-            await updateModel(modelApi, model.id, x => { x.link = link; });
+            await saveModelEdit(modelApi, labelApi, model.id, { link });
         }
     }, 1000);
 

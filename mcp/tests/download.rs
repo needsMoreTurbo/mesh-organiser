@@ -152,6 +152,7 @@ async fn single_model_downloads_unzipped()
     assert_eq!(header("content-type"), "application/octet-stream");
     assert_eq!(header("cache-control"), "no-store");
     assert_eq!(header("x-content-type-options"), "nosniff");
+    assert_eq!(header("content-length"), stl(10.0).len().to_string());
     assert_eq!(bytes(response).await, stl(10.0).as_bytes());
 
     // A 3MF file is a zip itself and stays as it is
@@ -419,6 +420,14 @@ async fn failure_midway_breaks_the_connection()
         // What was still in a buffer is lost, which can be all of the zip file as it is small
         assert!(response.len() > 10_000 || ids.len() > 1, "{}", response.len());
         assert!(!response.ends_with(b"0\r\n\r\n"));
+
+        // Also visible when a proxy doesn't pass on that the connection broke off
+        if ids.len() == 1 {
+            let headers_end = response.windows(4).position(|bytes| bytes == b"\r\n\r\n").unwrap() + 4;
+            let headers = String::from_utf8_lossy(&response[..headers_end]).to_lowercase();
+            assert!(headers.contains(&format!("content-length: {}\r\n", large_stl().len())), "{headers}");
+            assert!(response.len() - headers_end < large_stl().len());
+        }
     }
 }
 
@@ -444,7 +453,8 @@ async fn third_download_has_to_wait()
     let library = TestLibrary::new().await;
     let server = library.server();
     let token = &library.alice.read_token;
-    let link = async || create_link(&server, token, &[library.cube_id, library.plate_id]).await;
+    let large_id = add_large_model(&library).await;
+    let link = async || create_link(&server, token, &[large_id]).await;
 
     let first = get(&server, &link().await).await;
     let second = get(&server, &link().await).await;
@@ -463,7 +473,19 @@ async fn third_download_has_to_wait()
     .await;
 
     drop(first);
-    assert_eq!(get(&server, &third).await.status(), StatusCode::OK);
+    let deadline = std::time::Instant::now() + Duration::from_secs(10);
+
+    let third = loop {
+        let response = get(&server, &third).await;
+
+        if response.status() != StatusCode::TOO_MANY_REQUESTS || std::time::Instant::now() > deadline {
+            break response;
+        }
+
+        tokio::time::sleep(Duration::from_millis(20)).await;
+    };
+
+    assert_eq!(third.status(), StatusCode::OK);
 
     // One that ends normally counts no longer either
     bytes(second).await;
