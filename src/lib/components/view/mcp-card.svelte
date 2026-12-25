@@ -47,6 +47,26 @@
         ? `claude mcp add --transport http --scope user mesh-organiser "${url}" --header "Authorization: Bearer ${created.raw}"`
         : "");
 
+    // Claude Desktop starts a small program that passes everything on to this address.
+    // The version is fixed, so that a later release doesn't get the token without anyone choosing that.
+    let desktopConfig = $derived(created
+        ? JSON.stringify({
+            mcpServers: {
+                "mesh-organiser": {
+                    command: "npx",
+                    // Claude Desktop on Windows breaks arguments with spaces, so the token goes through env
+                    args: ["-y", "mcp-remote@0.19.1", url, "--no-oauth", ...(needsAllowHttp(url) ? ["--allow-http"] : []), "--header", "Authorization:${AUTH_HEADER}"],
+                    env: { AUTH_HEADER: `Bearer ${created.raw}` },
+                },
+            },
+        }, null, 2)
+        : "");
+
+    function needsAllowHttp(address: string) {
+        const { protocol, hostname } = new URL(address);
+        return protocol === "http:" && !["127.0.0.1", "localhost", "[::1]"].includes(hostname);
+    }
+
     let statusRequest = 0;
 
     async function refreshStatus(): Promise<McpStatus|null> {
@@ -164,14 +184,14 @@
         }
     }
 
-    async function copyCommand() {
+    async function copy(text: string, what: string) {
         try {
-            await navigator.clipboard.writeText(command);
-            toast.success("Command copied to clipboard");
+            await navigator.clipboard.writeText(text);
+            toast.success(`${what} copied to clipboard`);
         }
         catch (e) {
-            toast.error("Failed to copy command to clipboard");
-            console.error("Failed to copy command to clipboard", e);
+            toast.error(`Failed to copy ${what.toLowerCase()} to clipboard`);
+            console.error(`Failed to copy ${what.toLowerCase()} to clipboard`, e);
         }
     }
 
@@ -265,11 +285,23 @@
             {#if created}
                 <div class="flex flex-col gap-2 p-4 border rounded-md">
                     <p class="font-medium">Copy this now, it won't be shown again:</p>
+                    <p>For Claude Code, run this command:</p>
                     <code class="break-all select-all">{command}</code>
-                    <div class="flex flex-row gap-2">
-                        <Button onclick={copyCommand}>Copy command</Button>
-                        <Button variant="outline" onclick={() => created = null}>Dismiss</Button>
-                    </div>
+                    <Button class="self-start" onclick={() => copy(command, "Command")}>Copy command</Button>
+                    <details>
+                        <summary class="cursor-pointer">For Claude Desktop</summary>
+                        <div class="flex flex-col items-start gap-2 pt-2">
+                            <p>
+                                Install <a class="underline" href="https://nodejs.org" target="_blank" rel="noreferrer">Node.js</a>.
+                                In the developer settings of Claude Desktop, click Edit Config to find claude_desktop_config.json.
+                                Add this to the file, then quit Claude Desktop completely and start it again.
+                                If the file already has "mcpServers", add only the "mesh-organiser" part to it.
+                            </p>
+                            <pre class="w-full whitespace-pre-wrap break-all select-all font-mono">{desktopConfig}</pre>
+                            <Button variant="outline" onclick={() => copy(desktopConfig, "Configuration")}>Copy configuration</Button>
+                        </div>
+                    </details>
+                    <Button class="self-start" variant="outline" onclick={() => created = null}>Dismiss</Button>
                 </div>
             {/if}
 
