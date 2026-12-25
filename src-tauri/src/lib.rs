@@ -518,6 +518,21 @@ pub fn read_configuration(app_data_path: &str) -> Configuration {
     return stored_to_configuration(stored_configuration);
 }
 
+/// The window for browsing models shows websites. Tauri gives every page in the app access to the app's own commands,
+/// so without this a website could read files or change the settings.
+fn only_from_main_window<R: tauri::Runtime>(
+    handler: impl Fn(tauri::ipc::Invoke<R>) -> bool + Send + Sync + 'static,
+) -> impl Fn(tauri::ipc::Invoke<R>) -> bool + Send + Sync + 'static {
+    move |invoke| {
+        if invoke.message.webview_ref().label() != "main" {
+            invoke.resolver.reject("This page can't use the app's commands");
+            return true;
+        }
+
+        handler(invoke)
+    }
+}
+
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
     thread::spawn(move || {
@@ -678,7 +693,7 @@ pub fn run() {
             });
             Ok(())
         })
-        .invoke_handler(tauri::generate_handler![
+        .invoke_handler(only_from_main_window(tauri::generate_handler![
             api::add_model,
             api::get_models,
             api::get_labels,
@@ -752,7 +767,7 @@ pub fn run() {
             api::get_mcp_tokens,
             api::add_mcp_token,
             api::delete_mcp_token,
-        ])
+        ]))
         .build(tauri::generate_context!())
         .expect("error while running tauri application");
 
