@@ -56,6 +56,7 @@ pub(crate) const TOOL_ACCESS: &[ToolAccess] = &[
     tool("list_labels", McpAccess::ReadOnly),
     tool("list_resources", McpAccess::ReadOnly),
     tool("list_print_queue", McpAccess::ReadOnly),
+    tool_with("create_download_link", McpAccess::ReadOnly, Capability::OneTimeLinks),
     tool("update_models", McpAccess::Edit),
     tool("create_label", McpAccess::Edit),
     tool("update_label", McpAccess::Edit),

@@ -2,6 +2,7 @@
 //! A new tool also needs an entry in `access::TOOL_ACCESS`.
 
 mod delete;
+mod download;
 mod edit;
 mod export;
 mod import;

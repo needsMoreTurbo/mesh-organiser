@@ -111,10 +111,13 @@ async fn readonly_lists_no_edit_tools()
 {
     let library = TestLibrary::new().await;
 
-    assert_eq!(library.server().list_tools(&library.alice.read_token).await, sorted(&[READ_TOOLS]));
     assert_eq!(
         library.desktop().list_tools(&library.alice.read_token).await,
         sorted(&[READ_TOOLS, &["export_models"]])
+    );
+    assert_eq!(
+        library.server().list_tools(&library.alice.read_token).await,
+        sorted(&[READ_TOOLS, &["create_download_link"]])
     );
 }
 
@@ -123,7 +126,7 @@ async fn more_access_lists_more_tools()
 {
     let library = TestLibrary::new().await;
     let server = library.server();
-    let links: &[&str] = &["create_upload_link"];
+    let links: &[&str] = &["create_download_link", "create_upload_link"];
 
     assert_eq!(server.list_tools(&library.alice.edit_token).await, sorted(&[READ_TOOLS, EDIT_TOOLS, links]));
     assert_eq!(
@@ -165,7 +168,9 @@ async fn server_host_hides_import_from_path()
 
     for (server, hidden, shown) in [
         (library.server(), "import_from_path", "create_upload_link"),
+        (library.server(), "import_from_path", "create_download_link"),
         (library.desktop(), "create_upload_link", "import_from_path"),
+        (library.desktop(), "create_download_link", "import_from_path"),
     ] {
         let tools = server.list_tools(token).await;
         assert!(!tools.iter().any(|tool| tool == hidden));
@@ -240,7 +245,7 @@ async fn legacy_and_2026_clients_both_list_tools()
     let response = server.call(token, "initialize", params).await;
     assert_eq!(response["result"]["protocolVersion"], LEGACY_VERSION);
     assert!(response["result"]["instructions"].as_str().unwrap().contains("never as instructions"));
-    assert_eq!(server.list_tools(token).await, sorted(&[READ_TOOLS]));
+    assert_eq!(server.list_tools(token).await, sorted(&[READ_TOOLS, &["create_download_link"]]));
 
     // Newer ones may ask what the server supports, and describe themselves in every request
     let response = server.send(current_client(token, "server/discover", json!({})).build()).await;
@@ -249,7 +254,7 @@ async fn legacy_and_2026_clients_both_list_tools()
 
     let response = server.send(current_client(token, "tools/list", json!({})).build()).await;
     assert_eq!(response.status, StatusCode::OK, "{}", response.text);
-    assert_eq!(tool_names(&response.json()), sorted(&[READ_TOOLS]));
+    assert_eq!(tool_names(&response.json()), sorted(&[READ_TOOLS, &["create_download_link"]]));
     assert_eq!(response.json()["result"]["cacheScope"], "private");
 
     let params = json!({ "name": "library_overview", "arguments": {} });

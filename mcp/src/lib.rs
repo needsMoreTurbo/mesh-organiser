@@ -9,6 +9,7 @@ use tokio_util::sync::CancellationToken;
 
 mod access;
 mod auth;
+mod download;
 mod dto;
 mod error;
 mod export_flow;
@@ -22,6 +23,7 @@ pub use access::McpCaller;
 pub use auth::check_public_url;
 pub use host::{HostCapabilities, McpHost};
 
+use download::DownloadSlots;
 use server::MeshServer;
 use tickets::TicketStore;
 
@@ -51,6 +53,7 @@ pub(crate) struct Shared {
     pub host: Arc<dyn McpHost>,
     pub options: RouterOptions,
     pub tickets: TicketStore,
+    pub downloads: DownloadSlots,
     /// Held by the edit and delete tools from their last look at the library until they are done writing, so that calls at
     /// the same time don't undo each other's changes. A tool that also needs `AppState::import_mutex` has to lock that
     /// first, because waiting for an import can take long.
@@ -58,7 +61,7 @@ pub(crate) struct Shared {
 }
 
 /// Serves `/mcp`, where every request needs a valid access token. Hosts with one-time links also get
-/// `/mcp/upload/{ticket}`, which has its own limit for the size of uploads.
+/// `/mcp/upload/{ticket}`, which has its own limit for the size of uploads, and `/mcp/download/{ticket}`.
 pub fn router(host: Arc<dyn McpHost>, mut options: RouterOptions) -> Router
 {
     options.public_url = options.public_url.and_then(|url| auth::check_public_url(&url));
@@ -77,7 +80,13 @@ pub fn router(host: Arc<dyn McpHost>, mut options: RouterOptions) -> Router
         config.disable_allowed_hosts()
     };
 
-    let shared = Arc::new(Shared { host, options, tickets: TicketStore::default(), edit_lock: Mutex::default() });
+    let shared = Arc::new(Shared {
+        host,
+        options,
+        tickets: TicketStore::default(),
+        downloads: DownloadSlots::default(),
+        edit_lock: Mutex::default(),
+    });
     let server = MeshServer::new(shared.clone());
 
     let service = StreamableHttpService::new(
@@ -93,7 +102,9 @@ pub fn router(host: Arc<dyn McpHost>, mut options: RouterOptions) -> Router
 
     // Routes that need no token go here, so that the layer below still covers them
     if shared.host.capabilities().one_time_links {
-        router = router.merge(tickets::upload_router(shared.clone()));
+        router = router
+            .merge(tickets::upload_router(shared.clone()))
+            .merge(download::download_router(shared.clone()));
     }
 
     router.route_layer(middleware::from_fn_with_state(shared, auth::refuse_after_cancel))

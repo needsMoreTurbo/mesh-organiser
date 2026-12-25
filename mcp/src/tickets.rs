@@ -1,8 +1,9 @@
-//! One-time links that work without an access token, and the route for uploads through them.
+//! One-time links that work without an access token, and the route for uploads through them. Downloads are in `download`.
 
 use std::{
-    collections::HashMap,
+    collections::{HashMap, HashSet},
     fmt::Display,
+    mem::discriminant,
     path::{Path, PathBuf},
     sync::{
         Arc, Mutex,
@@ -49,7 +50,12 @@ const TOTAL_TIMEOUT: Duration = Duration::from_secs(30 * 60);
 const BUSY_TIMEOUT: Duration = Duration::from_secs(10 * 60);
 /// For the names and headers around the files, which are kept in memory
 const MAX_UNSAVED_BYTES: usize = 1024 * 1024;
+/// For uploads and downloads each, so that a token which can only read doesn't end the links for uploads
 const MAX_TICKETS_PER_USER: usize = 20;
+
+// The same for every reason, so that it doesn't reveal which links have existed
+pub(crate) const LINK_IS_GONE: &str =
+    "This link doesn't exist, was already used, has expired, or ended because an access token was revoked";
 
 /// What a link can be used for.
 #[derive(Clone)]
@@ -58,6 +64,22 @@ pub(crate) enum Purpose {
         /// Saved as the link of the uploaded models
         link: Option<String>,
     },
+    Download {
+        model_ids: Vec<i64>,
+        /// The `unique_global_id` of these models, because the id of a deleted model can be given to a new one
+        global_ids: HashSet<String>,
+    },
+}
+
+impl Purpose {
+    /// What a token needs to be able to create a ticket for this.
+    fn access(&self) -> McpAccess
+    {
+        match self {
+            Purpose::Upload { .. } => McpAccess::Edit,
+            Purpose::Download { .. } => McpAccess::ReadOnly,
+        }
+    }
 }
 
 #[derive(Clone)]
@@ -66,7 +88,7 @@ pub(crate) struct Ticket {
     /// The access tokens of the user that could have created this ticket
     token_ids: Vec<i64>,
     expires: Instant,
-    purpose: Purpose,
+    pub purpose: Purpose,
 }
 
 /// Tickets are only kept in memory, so none survive a restart.
@@ -83,10 +105,13 @@ impl TicketStore {
 
         tickets.retain(|_, ticket| ticket.expires > now);
 
-        while tickets.values().filter(|ticket| ticket.user_id == user_id).count() >= MAX_TICKETS_PER_USER {
+        let kind = discriminant(&purpose);
+        let is_same_kind = |ticket: &Ticket| ticket.user_id == user_id && discriminant(&ticket.purpose) == kind;
+
+        while tickets.values().filter(|ticket| is_same_kind(ticket)).count() >= MAX_TICKETS_PER_USER {
             let oldest = tickets
                 .iter()
-                .filter(|(_, ticket)| ticket.user_id == user_id)
+                .filter(|(_, ticket)| is_same_kind(ticket))
                 .min_by_key(|(_, ticket)| ticket.expires)
                 .map(|(hash, _)| *hash);
 
@@ -99,13 +124,13 @@ impl TicketStore {
         secret
     }
 
-    fn find(&self, secret: &str) -> Option<Ticket>
+    pub fn find(&self, secret: &str) -> Option<Ticket>
     {
         self.0.lock().unwrap().get(&hash(secret)).filter(|ticket| ticket.expires > Instant::now()).cloned()
     }
 
     /// Returns whether the ticket could still be used. This is true for only one caller.
-    fn use_up(&self, secret: &str) -> bool
+    pub fn use_up(&self, secret: &str) -> bool
     {
         self.0.lock().unwrap().remove(&hash(secret)).is_some_and(|ticket| ticket.expires > Instant::now())
     }
@@ -116,24 +141,24 @@ fn hash(secret: &str) -> [u8; 32]
     Sha256::digest(secret.as_bytes()).into()
 }
 
-/// The tokens that a ticket made now depends on.
+/// The tokens that a ticket made now depends on, which are those with at least the given access.
 ///
 /// Tools don't know which token they were called with. Revoking any of these thus ends the ticket, which can be sooner
 /// than needed but never too late.
-pub(crate) async fn get_token_ids(shared: &Shared, user: &User) -> Result<Vec<i64>, DbError>
+pub(crate) async fn get_token_ids(shared: &Shared, user: &User, access: McpAccess) -> Result<Vec<i64>, DbError>
 {
     let tokens = mcp_token_db::get_tokens(&shared.host.app_state().db, user).await?;
-    Ok(tokens.into_iter().filter(|token| token.access >= McpAccess::Edit).map(|token| token.id).collect())
+    Ok(tokens.into_iter().filter(|token| token.access >= access).map(|token| token.id).collect())
 }
 
 /// Returns None if the user is gone, or has revoked the token the ticket was made with.
-async fn get_owner(shared: &Shared, ticket: &Ticket) -> Result<Option<User>, DbError>
+pub(crate) async fn get_owner(shared: &Shared, ticket: &Ticket) -> Result<Option<User>, DbError>
 {
     let Some(user) = user_db::get_user_by_id(&shared.host.app_state().db, ticket.user_id).await? else {
         return Ok(None);
     };
 
-    let token_ids = get_token_ids(shared, &user).await?;
+    let token_ids = get_token_ids(shared, &user, ticket.purpose.access()).await?;
     let valid = !ticket.token_ids.is_empty() && ticket.token_ids.iter().all(|id| token_ids.contains(id));
 
     Ok(valid.then_some(user))
@@ -164,10 +189,9 @@ impl UploadError {
         Self::new(StatusCode::BAD_REQUEST, message)
     }
 
-    // The same for every reason, so that it doesn't reveal which links have existed
     fn not_found() -> Self
     {
-        Self::new(StatusCode::NOT_FOUND, "This upload link doesn't exist, was already used, has expired, or ended because an access token was revoked")
+        Self::new(StatusCode::NOT_FOUND, LINK_IS_GONE)
     }
 
     fn too_large() -> Self
@@ -223,6 +247,11 @@ async fn upload(
 async fn receive_and_import(shared: &Arc<Shared>, secret: &str, request: Request) -> Result<Response, UploadError>
 {
     let ticket = shared.tickets.find(secret).ok_or_else(UploadError::not_found)?;
+
+    let Purpose::Upload { link } = ticket.purpose.clone() else {
+        return Err(UploadError::not_found());
+    };
+
     let owner = async || {
         get_owner(shared, &ticket).await.map_err(ImportError::failed)?.ok_or_else(UploadError::not_found)
     };
@@ -241,7 +270,6 @@ async fn receive_and_import(shared: &Arc<Shared>, secret: &str, request: Request
 
     // The upload may have taken long enough for this to change
     let user = owner().await?;
-    let Purpose::Upload { link } = ticket.purpose.clone();
     let shared = shared.clone();
 
     // In a task of its own, because the request is dropped halfway when the client disconnects
@@ -393,6 +421,20 @@ mod tests {
         assert!(store.find(&other).is_some());
         assert!(secrets[..2].iter().all(|secret| store.find(secret).is_none()));
         assert!(secrets[2..].iter().all(|secret| store.find(secret).is_some()));
+    }
+
+    #[test]
+    fn download_tickets_do_not_push_out_upload_tickets()
+    {
+        let store = TicketStore::default();
+        let secret = store.add(1, vec![1], upload());
+
+        for _ in 0..MAX_TICKETS_PER_USER * 2 {
+            store.add(1, vec![1], Purpose::Download { model_ids: vec![1], global_ids: HashSet::new() });
+        }
+
+        assert!(store.find(&secret).is_some());
+        assert_eq!(store.0.lock().unwrap().len(), MAX_TICKETS_PER_USER + 1);
     }
 
     #[tokio::test(start_paused = true)]

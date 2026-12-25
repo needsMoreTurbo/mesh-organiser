@@ -1,5 +1,6 @@
 use std::{path::PathBuf, time::Duration};
 
+use db::model::McpAccess;
 use rmcp::{Json, RoleServer, handler::server::wrapper::Parameters, service::RequestContext, tool, tool_router};
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
@@ -144,7 +145,7 @@ Revoking any of the user's access tokens that can edit or delete also ends the l
         let caller = caller(&context)?;
         let link = check_link(params.link)?;
 
-        let token_ids = get_token_ids(&self.shared, &caller.user).await?;
+        let token_ids = get_token_ids(&self.shared, &caller.user, McpAccess::Edit).await?;
         let secret = self.shared.tickets.add(caller.user.id, token_ids, Purpose::Upload { link });
 
         Ok(Json(UploadLink {

@@ -4,6 +4,7 @@ version = "0.1.0"
 edition = "2024"
 
 [dependencies]
+async_zip = { version = "0.0.18", features = ["deflate", "tokio-fs"] }
 axum = { version = "0", features = ["json", "multipart"] }
 base64 = "0.22"
 db = { path = "../db" }
@@ -16,10 +17,9 @@ service = { path = "../service" }
 sha2 = "0"
 tempfile = "3"
 tokio = { version = "1", features = ["fs", "io-util", "rt", "sync", "time"] }
-tokio-util = "0"
+tokio-util = { version = "0", features = ["compat", "io"] }
 
 [dev-dependencies]
-async_zip = { version = "0.0.18", features = ["deflate", "tokio-fs"] }
 tokio = { version = "1", features = ["macros", "net", "rt-multi-thread", "test-util"] }
 tower = { version = "0", features = ["util"] }
 
