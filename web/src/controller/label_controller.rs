@@ -260,26 +260,14 @@ mod put {
         Json(params): Json<SetChildsOnLabelParams>,
     ) -> Result<Response, ApplicationError> {
         let user = auth_session.user.unwrap().to_user();
-        label_db::remove_all_childs_from_label(
+        label_db::set_childs_on_label(
             &app_state.app_state.db,
             &user,
             parent_label_id,
+            &params.child_label_ids,
             None,
         )
-        .await
-        .map_err(|e| ApplicationError::InternalError(e.to_string()))?;
-
-        if !params.child_label_ids.is_empty() {
-            label_db::add_childs_to_label(
-                &app_state.app_state.db,
-                &user,
-                parent_label_id,
-                params.child_label_ids,
-                None,
-            )
-            .await
-            .map_err(|e| ApplicationError::InternalError(e.to_string()))?;
-        }
+        .await?;
 
         Ok(StatusCode::NO_CONTENT.into_response())
     }

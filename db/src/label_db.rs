@@ -393,22 +393,38 @@ pub async fn remove_childs_from_label(db: &DbContext, user: &User, parent_label_
     Ok(())
 }
 
-pub async fn remove_all_childs_from_label(db: &DbContext, user: &User, parent_label_id: i64, update_timestamp : Option<&str>) -> Result<(), DbError>
+/// Replaces the sub-labels of a label. Unknown labels are refused before the current ones are removed.
+pub async fn set_childs_on_label(db: &DbContext, user: &User, parent_label_id: i64, child_label_ids: &[i64], update_timestamp : Option<&str>) -> Result<(), DbError>
 {
     let now = time_now();
     let timestamp = update_timestamp.unwrap_or(&now);
-    let unique_global_id = get_unique_id_from_label_id(db, user, parent_label_id).await?;
 
-    sqlx::query!(
-        "DELETE FROM labels_labels WHERE parent_label_id = ?",
-        parent_label_id
-    )
-    .execute(db)
-    .await?;
+    let child_label_ids: Vec<i64> = child_label_ids.iter().copied().unique().collect();
 
-    set_last_updated_on_label(db, user, parent_label_id, timestamp).await?;
+    let _ = get_unique_id_from_label_id(db, user, parent_label_id).await?;
 
-    Ok(())
+    for label_id in &child_label_ids {
+        let _ = get_unique_id_from_label_id(db, user, *label_id).await?;
+    }
+
+    let mut transaction = db.begin().await?;
+
+    sqlx::query("DELETE FROM labels_labels WHERE parent_label_id = ?")
+        .bind(parent_label_id)
+        .execute(&mut *transaction)
+        .await?;
+
+    for child_label_id in &child_label_ids {
+        sqlx::query("INSERT INTO labels_labels (parent_label_id, child_label_id) VALUES (?, ?)")
+            .bind(parent_label_id)
+            .bind(child_label_id)
+            .execute(&mut *transaction)
+            .await?;
+    }
+
+    transaction.commit().await?;
+
+    set_last_updated_on_label(db, user, parent_label_id, timestamp).await
 }
 
 pub async fn set_last_updated_on_label(db: &DbContext, user: &User, label_id: i64, timestamp: &str) -> Result<(), DbError> {

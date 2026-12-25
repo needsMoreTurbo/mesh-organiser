@@ -192,26 +192,14 @@ pub async fn set_childs_on_label(
     child_label_ids: Vec<i64>,
     state: State<'_, TauriAppState>,
 ) -> Result<(), ApplicationError> {
-    label_db::remove_all_childs_from_label(
+    label_db::set_childs_on_label(
         &state.app_state.db,
         &state.get_current_user(),
         parent_label_id,
+        &child_label_ids,
         None,
     )
-    .await
-    .map_err(|e| ApplicationError::InternalError(e.to_string()))?;
-
-    if !child_label_ids.is_empty() {
-        label_db::add_childs_to_label(
-            &state.app_state.db,
-            &state.get_current_user(),
-            parent_label_id,
-            child_label_ids,
-            None,
-        )
-        .await
-        .map_err(|e| ApplicationError::InternalError(e.to_string()))?;
-    }
+    .await?;
 
     Ok(())
 }

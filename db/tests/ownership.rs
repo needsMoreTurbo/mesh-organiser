@@ -212,3 +212,36 @@ async fn owner_can_group_and_label()
     label_db::remove_labels_from_models(&f.db, &f.a.user, &labels, &ids, None).await.unwrap();
     assert_eq!(label_rows(&f.db).await, vec![]);
 }
+
+async fn child_labels(db: &DbContext, parent: i64) -> Vec<i64>
+{
+    sqlx::query("SELECT child_label_id FROM labels_labels WHERE parent_label_id = ? ORDER BY child_label_id")
+        .bind(parent)
+        .fetch_all(db)
+        .await
+        .unwrap()
+        .iter()
+        .map(|row| row.get(0))
+        .collect()
+}
+
+#[tokio::test]
+async fn refused_sub_labels_leave_the_current_ones()
+{
+    let f = setup().await;
+    let parent = f.a.label_id;
+    let first = label_db::add_label(&f.db, &f.a.user, "first", 0, None).await.unwrap();
+    let second = label_db::add_label(&f.db, &f.a.user, "second", 0, None).await.unwrap();
+
+    label_db::set_childs_on_label(&f.db, &f.a.user, parent, &[first], None).await.unwrap();
+
+    assert!(label_db::set_childs_on_label(&f.db, &f.a.user, parent, &[second, f.b.label_id], None).await.is_err());
+    assert!(label_db::set_childs_on_label(&f.db, &f.b.user, parent, &[], None).await.is_err());
+    assert_eq!(child_labels(&f.db, parent).await, [first]);
+
+    label_db::set_childs_on_label(&f.db, &f.a.user, parent, &[second, second], None).await.unwrap();
+    assert_eq!(child_labels(&f.db, parent).await, [second]);
+
+    label_db::set_childs_on_label(&f.db, &f.a.user, parent, &[], None).await.unwrap();
+    assert!(child_labels(&f.db, parent).await.is_empty());
+}
