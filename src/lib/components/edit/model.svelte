@@ -54,7 +54,7 @@
     import OpenInSlicerButton from "../view/open-in-slicer-button.svelte";
     import Pin from "@lucide/svelte/icons/pin";
     import ListPlus from "@lucide/svelte/icons/list-plus";
-    import { addModelsToQueue, areQueued, IQueueApi, setQueued } from "$lib/api/shared/queue_api";
+    import { addModelsToQueue, IQueueApi } from "$lib/api/shared/queue_api";
     
     interface Function {
         (): void;
@@ -258,14 +258,6 @@
                                 }>
                                     Favorite
                                 </DropdownMenu.CheckboxItem>
-                                {#if queueApi && sidebarState.queue !== null}
-                                    <DropdownMenu.CheckboxItem bind:checked={
-                                        () => areQueued([model]),
-                                        (val) => { setQueued([model], val, queueApi); }
-                                    }>
-                                        In print queue
-                                    </DropdownMenu.CheckboxItem>
-                                {/if}
                             </DropdownMenu.Group>
                         </DropdownMenu.Content>
                     </DropdownMenu.Root>

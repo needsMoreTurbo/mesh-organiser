@@ -46,7 +46,7 @@
     import { configurationMeta } from "$lib/configuration.svelte";
     import ExportModelsButton from "../view/export-models-button.svelte";
     import ListPlus from "@lucide/svelte/icons/list-plus";
-    import { addModelsToQueue, areQueued, IQueueApi, setQueued } from "$lib/api/shared/queue_api";
+    import { addModelsToQueue, IQueueApi } from "$lib/api/shared/queue_api";
 
     interface Function {
         (): void;
@@ -355,12 +355,6 @@
                         () => favorited,
                         (val) => setFavoriteFlagOnAllModels(val)
                     } />
-                    {#if queueApi && sidebarState.queue !== null}
-                        <CheckboxWithLabel class="ml-1" label="In print queue" bind:value={
-                            () => areQueued(models),
-                            (val) => setQueued(models, val, queueApi)
-                        } />
-                    {/if}
                 </div>
             {/if}
         </CardContent>
