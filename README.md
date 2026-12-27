@@ -112,6 +112,8 @@ After an assistant changes the library, press **Refresh** on the notice the app 
 
 The print queue is one list for all your printers. Add models from the app with the right-click menu, or let an assistant add, reorder, change and remove items. Finishing an item marks its model as printed.
 
+Tick items on the **Print Queue** page to open them together in your slicer, or in a folder in the desktop app. This doesn't change their status.
+
 Limits:
 - On a server with several accounts, each account has its own queue, because each has its own library.
 - Sync does not copy the queue. If the desktop app keeps an offline copy of a server library, that copy has a separate queue.

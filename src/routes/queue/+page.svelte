@@ -3,13 +3,18 @@
     import { IMcpApi } from "$lib/api/shared/mcp_api";
     import { defaultModelFilter, IModelApi, type Model } from "$lib/api/shared/model_api";
     import { IQueueApi, QUEUE_CHANGED_EVENT, type QueueItem, type QueueItemUpdate, type QueueStatus } from "$lib/api/shared/queue_api";
+    import { ILocalApi } from "$lib/api/shared/local_api";
+    import { ISlicerApi } from "$lib/api/shared/slicer_api";
     import ModelEdit from "$lib/components/edit/model.svelte";
     import { Button } from "$lib/components/ui/button/index.js";
+    import { Checkbox } from "$lib/components/ui/checkbox/index.js";
     import QueueItemRow, { type QueueField } from "$lib/components/view/queue-item.svelte";
     import Spinner from "$lib/components/view/spinner.svelte";
     import { configurationMeta, currentUser } from "$lib/configuration.svelte";
     import { IsMobile } from "$lib/hooks/is-mobile.svelte";
     import { sidebarState, updateSidebarState } from "$lib/sidebar_data.svelte";
+    import FolderOpen from "@lucide/svelte/icons/folder-open";
+    import Slice from "@lucide/svelte/icons/slice";
     import Undo2 from "@lucide/svelte/icons/undo-2";
     import { listen } from "@tauri-apps/api/event";
     import { onMount, tick } from "svelte";
@@ -19,6 +24,8 @@
     const queueApi = getContainer().optional<IQueueApi>(IQueueApi);
     const modelApi = getContainer().require<IModelApi>(IModelApi);
     const mcpApi = getContainer().optional<IMcpApi>(IMcpApi);
+    const slicerApi = getContainer().optional<ISlicerApi>(ISlicerApi);
+    const localApi = getContainer().optional<ILocalApi>(ILocalApi);
     const isMobile = new IsMobile();
     const readOnly = $derived(configurationMeta.applicationReadOnly);
 
@@ -41,6 +48,13 @@
     const printing = $derived(items.filter(x => x.status === "Printing"));
     const waiting = $derived(items.filter(x => x.status === "Waiting"));
     const finished = $derived(items.filter(x => x.status === "Done"));
+
+    // Ids of the ticked items, to open them together
+    const ticked = new SvelteSet<number>();
+    const tickedItems = $derived(items.filter(x => ticked.has(x.id) && models.has(x.modelId)));
+    // A model can be in the queue more than once, but only has to be opened once
+    const tickedModels = $derived([...new Set(tickedItems.map(x => x.modelId))].map(id => models.get(id)!));
+    let opening = $state(false);
 
     let list = $state<HTMLElement>();
     let destroyed = false;
@@ -104,6 +118,13 @@
         loadFailed = false;
         sidebarState.queue = newItems.filter(x => x.status !== "Done");
         updateOpened(newModels);
+
+        for (const id of [...ticked]) {
+            if (!newItems.some(x => x.id === id)) {
+                ticked.delete(id);
+            }
+        }
+
         await tick();
 
         if (field && document.activeElement !== active) {
@@ -351,6 +372,28 @@
         });
     }
 
+    function setTicked(changed: QueueItem[], value: boolean) {
+        for (const item of changed) {
+            if (value) {
+                ticked.add(item.id);
+            }
+            else {
+                ticked.delete(item.id);
+            }
+        }
+    }
+
+    async function openTicked(action: (models: Model[]) => Promise<void>) {
+        opening = true;
+
+        try {
+            await action(tickedModels);
+        }
+        finally {
+            opening = false;
+        }
+    }
+
     async function clearFinished() {
         clearing = true;
 
@@ -405,8 +448,19 @@
 <div class="flex flex-row h-full">
     {#if !isMobile.current || !selected}
         <div class="flex flex-col gap-1 flex-1" style="min-width: 0;">
-            <div class="flex flex-row items-center justify-between gap-3 px-5 py-3 {isMobile.current ? "pl-12" : ""}">
-                <h1 class="text-2xl font-semibold leading-10">Print Queue</h1>
+            <div class="flex flex-row flex-wrap items-center gap-x-3 gap-y-2 px-5 py-3 {isMobile.current ? "pl-12" : ""}">
+                <h1 class="text-2xl font-semibold leading-10 mr-auto">Print Queue</h1>
+                {#if items.length > 0}
+                    {#if tickedItems.length > 0}
+                        <span class="text-sm text-muted-foreground">{tickedItems.length} selected</span>
+                    {/if}
+                    {#if slicerApi}
+                        <Button disabled={opening || tickedItems.length <= 0} onclick={() => openTicked(x => slicerApi.openInSlicer(x))}><Slice /> Open in slicer</Button>
+                    {/if}
+                    {#if localApi}
+                        <Button disabled={opening || tickedItems.length <= 0} onclick={() => openTicked(x => localApi.openInFolder(x, false))}><FolderOpen /> Open in folder</Button>
+                    {/if}
+                {/if}
                 {#if finished.length > 0 && !readOnly}
                     <Button variant="secondary" disabled={clearing} onclick={clearFinished}>Clear finished</Button>
                 {/if}
@@ -429,9 +483,9 @@
                         {/if}
                     </div>
                 {:else}
-                    {@render Section("Printing", printing)}
-                    {@render Section("Waiting", waiting)}
-                    {@render Section("Finished (latest 50)", finished)}
+                    {@render Section("Printing", printing, true)}
+                    {@render Section("Waiting", waiting, true)}
+                    {@render Section("Finished (latest 50)", finished, false)}
                 {/if}
             </div>
         </div>
@@ -449,16 +503,33 @@
     {/if}
 </div>
 
-{#snippet Section(title: string, sectionItems: QueueItem[])}
+{#snippet Section(title: string, sectionItems: QueueItem[], selectAll: boolean)}
     {#if sectionItems.length > 0}
         <section class="flex flex-col gap-2">
-            <h2 class="text-sm font-semibold uppercase text-muted-foreground">{title}</h2>
+            <div class="flex flex-row items-center gap-4 text-sm text-muted-foreground">
+                <h2 class="font-semibold uppercase">{title}</h2>
+                {#if selectAll}
+                    {@const available = sectionItems.filter(x => models.has(x.modelId))}
+                    {@const count = available.filter(x => ticked.has(x.id)).length}
+                    <label class="flex flex-row items-center gap-2 cursor-pointer">
+                        <Checkbox
+                            aria-label="Select all: {title}"
+                            disabled={available.length <= 0}
+                            bind:checked={() => count > 0 && count === available.length, (value) => setTicked(available, value)}
+                            bind:indeterminate={() => count > 0 && count < available.length, () => {}}
+                        />
+                        Select all
+                    </label>
+                {/if}
+            </div>
             {#each sectionItems as item, index (item.id)}
                 <QueueItemRow
                     {item}
                     {readOnly}
                     model={selected?.id === item.modelId ? selected : models.get(item.modelId)}
                     selected={selected?.id === item.modelId}
+                    ticked={ticked.has(item.id)}
+                    onTick={(value) => setTicked([item], value)}
                     busy={busy.has(item.id)}
                     quantityDraft={drafts.get(`${item.id}:quantity`)?.text}
                     notesDraft={drafts.get(`${item.id}:notes`)?.text}

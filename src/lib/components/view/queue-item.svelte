@@ -2,6 +2,7 @@
     import type { Model } from "$lib/api/shared/model_api";
     import type { QueueItem, QueuePlace, QueueStatus } from "$lib/api/shared/queue_api";
     import { Button } from "$lib/components/ui/button/index.js";
+    import { Checkbox } from "$lib/components/ui/checkbox/index.js";
     import { Input } from "$lib/components/ui/input";
     import { Textarea } from "$lib/components/ui/textarea/index.js";
     import ModelImg from "$lib/components/view/model-img.svelte";
@@ -18,6 +19,7 @@
         readOnly: boolean;
         busy: boolean;
         selected: boolean;
+        ticked: boolean;
         // Text that has been typed, but may not have been saved yet
         quantityDraft: string|undefined;
         notesDraft: string|undefined;
@@ -26,6 +28,7 @@
         up?: QueuePlace|null;
         down?: QueuePlace|null;
         onOpen: () => void;
+        onTick: (ticked: boolean) => void;
         onInput: (field: QueueField, text: string) => void;
         onCommit: (field: QueueField) => void;
         onCancel: (field: QueueField) => void;
@@ -55,6 +58,7 @@
 </script>
 
 <div data-queue-item={props.item.id} class="flex flex-row flex-wrap items-center gap-x-3 gap-y-2 border rounded-lg p-2 px-3 {props.selected ? "border-primary" : ""}">
+    <Checkbox aria-label="Select {name}" disabled={!props.model} bind:checked={() => props.ticked, (ticked) => props.onTick(ticked)} />
     <button type="button" class="shrink-0" aria-label="Open {name}" disabled={!props.model} onclick={props.onOpen}>
         {#if props.model}
             <ModelImg model={props.model} class="h-14 w-14 overflow-hidden [&_img]:h-full [&_img]:w-full [&_img]:object-contain" />
