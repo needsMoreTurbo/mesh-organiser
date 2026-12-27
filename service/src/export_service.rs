@@ -9,7 +9,7 @@ use db::model::{Blob, Model};
 use chrono::Utc;
 use futures::AsyncWriteExt;
 use itertools::Itertools;
-use tokio::fs::File;
+use tokio::fs::{File, OpenOptions};
 use tokio::io::{BufReader, BufWriter};
 use tokio::task::JoinSet;
 use tokio_util::compat::{FuturesAsyncReadCompatExt, FuturesAsyncWriteCompatExt, TokioAsyncReadCompatExt};
@@ -143,11 +143,23 @@ pub async fn export_zip_to_temp_folder(
         writer.write_entry_whole(builder, &buffer).await?;
     }
 
+    // Most programs only keep one of the files with the same name
+    let mut taken = HashSet::new();
+
     for model in models {
         let cleansed_name = cleanse_evil_from_name(&model.name);
         let file_type = model.blob.to_file_type();
         let uncompressed_file_type = file_type.from_zip();
-        let builder = ZipEntryBuilder::new(format!("{}.{}", cleansed_name, uncompressed_file_type.to_extension()).into(), Compression::Deflate);
+        let extension = uncompressed_file_type.to_extension();
+        let mut entry_name = format!("{}.{}", cleansed_name, extension);
+        let mut counter = 1;
+
+        while !taken.insert(entry_name.to_lowercase()) {
+            entry_name = format!("{}_{}.{}", cleansed_name, counter, extension);
+            counter += 1;
+        }
+
+        let builder = ZipEntryBuilder::new(entry_name.into(), Compression::Deflate);
         let mut stream_writer = writer.write_entry_stream(builder).await?;
 
         // TODO: Find a way to reuse this
@@ -225,6 +237,19 @@ pub fn ensure_unique_file(base_path: &PathBuf, file_name: &str, extension: &str)
     return new_file_name;
 }
 
+/// Like `ensure_unique_file`, but takes the name right away. Models with the same name can be exported at the same time.
+async fn create_unique_file(base_path: &PathBuf, file_name: &str, extension: &str) -> Result<(File, PathBuf), ServiceError> {
+    loop {
+        let path = ensure_unique_file(base_path, file_name, extension);
+
+        match OpenOptions::new().write(true).create_new(true).open(&path).await {
+            Ok(file) => return Ok((file, path)),
+            Err(error) if error.kind() == std::io::ErrorKind::AlreadyExists => continue,
+            Err(error) => return Err(error.into()),
+        }
+    }
+}
+
 pub async fn get_path_from_model(
     temp_dir: &PathBuf,
     model: &Model,
@@ -235,7 +260,7 @@ pub async fn get_path_from_model(
     let cleansed_name = cleanse_evil_from_name(&model.name);
     let file_type = model.blob.to_file_type();
     let uncompressed_file_type = file_type.from_zip();
-    let dst_file_path = ensure_unique_file(temp_dir, &cleansed_name, &uncompressed_file_type.to_extension());
+    let extension = uncompressed_file_type.to_extension();
 
     if file_type.is_zipped() {
         let zip_file = File::open(src_file_path).await?;
@@ -244,7 +269,7 @@ pub async fn get_path_from_model(
         let file = zip.reader_with_entry(0).await?;
         let mut file_compat = file.compat();
 
-        let mut dst_file = File::create(&dst_file_path).await?;
+        let (mut dst_file, dst_file_path) = create_unique_file(temp_dir, &cleansed_name, &extension).await?;
 
         tokio::io::copy(&mut file_compat, &mut dst_file).await?;
         let mut file = file_compat.into_inner();
@@ -258,7 +283,9 @@ pub async fn get_path_from_model(
 
         Ok(dst_file_path)
     } else if !lazy {
-        tokio::fs::copy(&src_file_path, &dst_file_path).await?;
+        let mut src_file = File::open(src_file_path).await?;
+        let (mut dst_file, dst_file_path) = create_unique_file(temp_dir, &cleansed_name, &extension).await?;
+        tokio::io::copy(&mut src_file, &mut dst_file).await?;
         Ok(dst_file_path)
     } else {
         Ok(src_file_path)
@@ -344,7 +371,7 @@ pub async fn delete_dead_blobs(
 mod tests {
     use std::sync::{Arc, Mutex};
 
-    use db::db_context::setup_db;
+    use db::{db_context::setup_db, model_db, user_db};
 
     use super::*;
     use crate::Configuration;
@@ -378,6 +405,55 @@ mod tests {
             assert!(blob_db::get_blobs(&app_state.db).await.unwrap().is_empty());
 
             app_state.db.close().await;
+        });
+
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
+
+    #[test]
+    fn models_with_the_same_name_are_all_exported() {
+        let dir = std::env::temp_dir().join(format!("same_names_test_{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let runtime = tokio::runtime::Builder::new_multi_thread().worker_threads(4).enable_all().build().unwrap();
+
+        runtime.block_on(async {
+            let path = dir.to_str().unwrap().to_string();
+            let app_state = AppState {
+                db: Arc::new(setup_db(&dir.join("db.sqlite"), &dir.join("backups")).await),
+                configuration: Mutex::new(Configuration { data_path: path.clone(), core_parallelism: 8, ..Default::default() }),
+                import_mutex: Default::default(),
+                app_data_path: path,
+            };
+            let id = user_db::add_user(&app_state.db, "alice", "alice@example.com", "password").await.unwrap();
+            let user = user_db::get_user_by_id(&app_state.db, id).await.unwrap().unwrap();
+            let mut ids = Vec::new();
+            let mut expected = Vec::new();
+
+            for number in 0..20 {
+                let contents = format!("contents {number:02}");
+                std::fs::write(app_state.get_model_dir().join(format!("{number}.stl")), &contents).unwrap();
+                let blob = blob_db::add_blob(&app_state.db, &number.to_string(), "stl", 1, None).await.unwrap();
+                ids.push(model_db::add_model(&app_state.db, &user, "plate", blob, None, None).await.unwrap());
+                expected.push(contents);
+            }
+
+            let models = model_db::get_models_via_ids(&app_state.db, &user, ids.clone()).await.unwrap();
+            let (folder, paths) = export_to_temp_folder(models, &app_state, false, "test").await.unwrap();
+            let mut exported: Vec<_> = paths.iter().map(|path| std::fs::read_to_string(path).unwrap()).collect();
+            exported.sort();
+            assert_eq!(exported, expected);
+
+            let models = model_db::get_models_via_ids(&app_state.db, &user, ids).await.unwrap();
+            let zip = export_zip_to_temp_folder(models, &app_state).await.unwrap();
+            let mut file = BufReader::new(File::open(&zip.zip_path).await.unwrap());
+            let reader = ZipFileReader::with_tokio(&mut file).await.unwrap();
+            let names: HashSet<_> = reader.file().entries().iter().map(|entry| entry.filename().as_str().unwrap().to_string()).collect();
+            assert_eq!(names.len(), 20);
+            assert!(names.contains("plate.stl") && names.contains("plate_19.stl"));
+
+            app_state.db.close().await;
+            std::fs::remove_dir_all(&folder).unwrap();
+            std::fs::remove_dir_all(&zip.temp_dir).unwrap();
         });
 
         std::fs::remove_dir_all(&dir).unwrap();
